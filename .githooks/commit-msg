@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Optional Conventional Commits check for the subject line.
+# Bypass with: git commit --no-verify
+set -euo pipefail
+
+msg_file="$1"
+subject="$(head -n 1 "$msg_file")"
+pattern='^(feat|fix|docs|refactor|test|chore|style|perf|build|ci)(\([a-z0-9._-]+\))?!?: [a-z].{0,71}$'
+
+if [[ ! "$subject" =~ $pattern ]]; then
+  echo "commit-msg: subject does not match Conventional Commits:" >&2
+  echo "  $subject" >&2
+  echo "  expected: <type>(<scope>): <lowercase imperative summary> (<= 72 chars)" >&2
+  echo "  bypass:   git commit --no-verify" >&2
+  exit 1
+fi
