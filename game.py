@@ -24,6 +24,9 @@ import physics
 from control import ControlState, ReleaseEvent, ThrowController
 from hand_tracker import Hand
 
+# Target half-width and wind strength relative to the standard challenge.
+LEVELS = {"Easy": (1.5, 0.5), "Normal": (1.0, 1.0), "Expert": (0.625, 1.25)}
+
 
 class GameState(Enum):
     """Top-level game states."""
@@ -47,13 +50,22 @@ class ThrowResult:
     landing_x: float      # landing (or frame-exit) x in pixels
     outcome: str          # physics outcome tag: ground / out / timeout
     error_m: float        # |landing_x - zone centre| in metres
+    points: int
     hit: bool             # True when the landing was inside the zone
 
 
 class Game:
     """Owns the controller, the plane, the score and the state machine."""
 
-    def __init__(self, rng: random.Random | None = None) -> None:
+    def __init__(self, rng: random.Random | None = None, *, demo: bool = False) -> None:
+        self.demo = demo
+        self.level = "Normal"
+        self.practice = False
+        self.record = 0
+        self.save_failed = False
+        self.camera_lost = False
+        self.hint = ""
+        self.tutorial = False
         self.rng = rng if rng is not None else random.Random()
         self.controller = ThrowController()
         self.clock = 0.0
@@ -68,6 +80,9 @@ class Game:
     # ------------------------------------------------------------------
     def reset_to_intro(self) -> None:
         """Reset everything and show the INTRO screen."""
+        self.save_failed = False
+        self.tutorial = False
+        self.paused = False
         self.state = GameState.INTRO
         self.throws: list[ThrowResult] = []
         self.current_wind = 0.0
@@ -78,6 +93,8 @@ class Game:
         self.hand = None
         self.hand_present = False
         self.controller.reset()
+        if self.demo:
+            self.controller.preview_power = 0.25
 
     def begin(self) -> None:
         """Start the game from INTRO (SPACE) and roll the first wind."""
@@ -95,7 +112,46 @@ class Game:
         self.state = GameState.PLAY
         self.plane = None
         self.result_timer = 0.0
-        self.current_wind = physics.make_wind(self.rng)
+        if self.practice:
+            self.current_wind = 0.0
+        elif self.demo:
+            winds = (0, 1, -1)
+            self.current_wind = winds[len(self.throws) % len(winds)] * cfg.WIND_RANGE_PX_S2
+        else:
+            self.current_wind = physics.make_wind(self.rng)
+        self.current_wind *= LEVELS[self.level][1]
+
+    @property
+    def half_width(self):
+        return physics.landing_zone_half_width() * LEVELS[self.level][0]
+
+    @property
+    def score(self):
+        return sum(t.points for t in self.throws)
+
+    @property
+    def complete(self):
+        return not self.practice and len(self.throws) >= cfg.THROWS_PER_GAME
+
+    def demo_key(self, key: int) -> None:
+        """Adjust the preview or launch through the same path as a gesture."""
+        if not self.demo or self.paused:
+            return
+        if self.state == GameState.RESULT and key == 32:
+            if not self.complete:
+                self._start_round()
+            else:
+                self.skip_result()
+        elif self.state == GameState.PLAY:
+            ctrl = self.controller
+            if key in (ord("a"), ord("d")):
+                delta = 0.01 if key == ord("d") else -0.01
+                ctrl.preview_power = round(min(1.0, max(0.0, ctrl.preview_power + delta)), 2)
+            elif key in (ord("w"), ord("s")):
+                angle = ctrl.preview_angle_deg + (1 if key == ord("w") else -1)
+                ctrl.preview_angle_deg = min(cfg.MAX_ANGLE_DEG, max(cfg.MIN_ANGLE_DEG, angle))
+            elif key == 32:
+                self._launch(ReleaseEvent(ctrl.preview_power, ctrl.preview_angle_deg, 0, 0, 0))
 
     # ------------------------------------------------------------------
     # Main tick
@@ -125,6 +181,8 @@ class Game:
 
     def _update_play(self, hand: Hand | None) -> None:
         """PLAY: run the controller; a release event launches the plane."""
+        if self.demo:
+            return
         event = self.controller.update(hand, self.clock)
         if event is not None:
             self._launch(event)
@@ -155,8 +213,11 @@ class Game:
         wind = self.current_wind
         power = event.power if event is not None else 0.0
         angle = event.aim_angle_deg if event is not None else 0.0
+        distance = abs(plane.x - physics.landing_zone_center())
+        hit = outcome == physics.OUTCOME_GROUND and distance <= self.half_width
+        points = round(100 - 50 * distance / self.half_width) if hit else 0
         result = ThrowResult(
-            index=len(self.throws) + 1,
+            index=self.throw_number,
             wind=wind,
             power=power,
             angle_deg=angle,
@@ -164,8 +225,10 @@ class Game:
             landing_x=plane.x,
             outcome=outcome,
             error_m=physics.landing_error_m(plane.x),
-            hit=(outcome == physics.OUTCOME_GROUND and physics.is_hit(plane.x)),
+            hit=hit, points=points,
         )
+        if self.practice:
+            self.throws.clear()
         self.throws.append(result)
         self.last_throw = result
         self.result_timer = 0.0
@@ -174,7 +237,7 @@ class Game:
     def _update_result(self, hand: Hand | None, dt: float) -> None:
         """RESULT: wait for a re-grip (next throw), SPACE on the last, or the timer."""
         self.result_timer += dt
-        last_round = len(self.throws) >= cfg.THROWS_PER_GAME
+        last_round = self.complete
         if last_round:
             if self.result_timer >= cfg.RESULT_TO_FINAL_DELAY:
                 self.state = GameState.FINAL
@@ -185,7 +248,7 @@ class Game:
 
     def skip_result(self) -> None:
         """SPACE in RESULT: advance to FINAL on the last throw (or stay otherwise)."""
-        if self.state == GameState.RESULT and len(self.throws) >= cfg.THROWS_PER_GAME:
+        if self.state == GameState.RESULT and self.complete:
             self.state = GameState.FINAL
 
     # ------------------------------------------------------------------
@@ -196,6 +259,8 @@ class Game:
         """1-based number of the throw currently played, in flight or just shown."""
         if self.state == GameState.RESULT and self.throws:
             return self.throws[-1].index
+        if self.practice and self.throws:
+            return self.throws[-1].index + 1
         return min(len(self.throws) + 1, cfg.THROWS_PER_GAME)
 
     @property
@@ -204,30 +269,28 @@ class Game:
         return sum(1 for t in self.throws if t.hit)
 
     @property
-    def average_error(self) -> float:
+    def average_error(self) -> float | None:
         """Mean landing error in metres over the throws recorded so far."""
-        if not self.throws:
-            return 0.0
-        return sum(t.error_m for t in self.throws) / len(self.throws)
+        errors = [t.error_m for t in self.throws if t.outcome == physics.OUTCOME_GROUND]
+        return sum(errors) / len(errors) if errors else None
 
     @property
     def best_throw(self) -> ThrowResult | None:
         """Throw with the smallest error (ties resolved to the earliest)."""
-        if not self.throws:
-            return None
-        return min(self.throws, key=lambda t: (t.error_m, t.index))
+        landed = (t for t in self.throws if t.outcome == physics.OUTCOME_GROUND)
+        return min(landed, key=lambda t: (t.error_m, t.index), default=None)
 
     @property
     def plane_in_hand(self) -> bool:
         """True while the player is holding the plane (HOLD or WINDUP)."""
         return (self.state == GameState.PLAY
-                and self.controller.state in (ControlState.HOLD, ControlState.WINDUP))
+                and (self.demo or self.controller.state in (ControlState.HOLD, ControlState.WINDUP)))
 
     @property
     def winding_up(self) -> bool:
         """True while the controller is in WINDUP (preview arc visible)."""
         return (self.state == GameState.PLAY
-                and self.controller.state == ControlState.WINDUP)
+                and (self.demo or self.controller.state == ControlState.WINDUP))
 
     @property
     def needs_hand(self) -> bool:

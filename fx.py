@@ -64,7 +64,7 @@ class Fx:
 
         cloud_speed = cfg.FX_CLOUD_SPEED + cfg.FX_CLOUD_WIND_GAIN * wind_x
         self._cloud_x += cloud_speed * dt
-        self._cloud_x = np.mod(self._cloud_x, cfg.FRAME_WIDTH + 160.0) - 80.0
+        self._cloud_x = np.mod(self._cloud_x + 80.0, cfg.FRAME_WIDTH + 160.0) - 80.0
 
     # ------------------------------------------------------------------
     def draw(self, frame: np.ndarray, wind_x: float) -> None:

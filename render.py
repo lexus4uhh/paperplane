@@ -1,12 +1,7 @@
-"""Scene, hand, plane and HUD drawing (plain OpenCV primitives only).
-
-All user-facing text comes from ``config.UI_STRINGS`` and is English ASCII,
-because ``cv2.putText`` cannot render Cyrillic glyphs.
-"""
-
-from __future__ import annotations
+"""English interface and procedural mountain landscape for the 1280x720 canvas."""
 
 import math
+from functools import lru_cache
 
 import cv2
 import numpy as np
@@ -14,7 +9,7 @@ import numpy as np
 import config as cfg
 import physics
 from control import ControlState
-from game import Game, GameState
+from game import GameState
 from hand_tracker import HAND_CONNECTIONS, Hand
 
 Point = tuple[int, int]
@@ -23,8 +18,9 @@ Point = tuple[int, int]
 # ==========================================================================
 # Low-level helpers
 # ==========================================================================
-def fit_to_canvas(frame: np.ndarray, width: int = cfg.FRAME_WIDTH,
-                  height: int = cfg.FRAME_HEIGHT) -> np.ndarray:
+def fit_to_canvas(
+    frame: np.ndarray, width: int = cfg.FRAME_WIDTH, height: int = cfg.FRAME_HEIGHT
+) -> np.ndarray:
     """Letterbox a raw camera/video frame into the fixed game canvas size."""
     h, w = frame.shape[:2]
     scale = min(width / float(w), height / float(h))
@@ -33,45 +29,65 @@ def fit_to_canvas(frame: np.ndarray, width: int = cfg.FRAME_WIDTH,
     canvas = np.zeros((height, width, 3), dtype=np.uint8)
     off_x = (width - new_w) // 2
     off_y = (height - new_h) // 2
-    canvas[off_y:off_y + new_h, off_x:off_x + new_w] = resized
+    canvas[off_y : off_y + new_h, off_x : off_x + new_w] = resized
     return canvas
 
 
-def text(frame: np.ndarray, message: str, org: Point, scale: float, color,
-         thickness: int = cfg.THICKNESS_TEXT) -> None:
+def text(
+    frame: np.ndarray,
+    message: str,
+    org: Point,
+    scale: float,
+    color,
+    thickness: int = cfg.THICKNESS_TEXT,
+) -> None:
     """Draw one line of ASCII text with the simple Hershey font."""
-    cv2.putText(frame, message, org, cv2.FONT_HERSHEY_SIMPLEX, scale, color,
-                thickness, cv2.LINE_AA)
+    cv2.putText(
+        frame,
+        message,
+        org,
+        cv2.FONT_HERSHEY_SIMPLEX,
+        scale,
+        color,
+        thickness,
+        cv2.LINE_AA,
+    )
 
 
-def text_size(message: str, scale: float,
-              thickness: int = cfg.THICKNESS_TEXT) -> tuple[int, int]:
+def text_size(
+    message: str, scale: float, thickness: int = cfg.THICKNESS_TEXT
+) -> tuple[int, int]:
     """Return (width, height) of a text string in pixels."""
     (w, h), _ = cv2.getTextSize(message, cv2.FONT_HERSHEY_SIMPLEX, scale, thickness)
     return w, h
 
 
-def text_centered(frame: np.ndarray, message: str, cx: int, y: int, scale: float,
-                  color, thickness: int = cfg.THICKNESS_TEXT) -> None:
+def text_centered(
+    frame: np.ndarray,
+    message: str,
+    cx: int,
+    y: int,
+    scale: float,
+    color,
+    thickness: int = cfg.THICKNESS_TEXT,
+) -> None:
     """Draw text horizontally centred on cx with baseline at y."""
     w, _ = text_size(message, scale, thickness)
     text(frame, message, (int(cx - w / 2), int(y)), scale, color, thickness)
 
 
-def text_right(frame: np.ndarray, message: str, right_x: int, y: int, scale: float,
-               color, thickness: int = cfg.THICKNESS_TEXT) -> None:
+def text_right(
+    frame: np.ndarray,
+    message: str,
+    right_x: int,
+    y: int,
+    scale: float,
+    color,
+    thickness: int = cfg.THICKNESS_TEXT,
+) -> None:
     """Draw text right-aligned so its right edge is at right_x with baseline at y."""
     w, _ = text_size(message, scale, thickness)
     text(frame, message, (int(right_x - w), int(y)), scale, color, thickness)
-
-
-def panel(frame: np.ndarray, x1: int, y1: int, x2: int, y2: int,
-          alpha: float = cfg.PANEL_ALPHA, color=cfg.COLOR_PANEL) -> None:
-    """Draw a translucent filled rectangle with a thin border in place."""
-    overlay = frame.copy()
-    cv2.rectangle(overlay, (x1, y1), (x2, y2), color, -1)
-    cv2.addWeighted(overlay, alpha, frame, 1.0 - alpha, 0.0, dst=frame)
-    cv2.rectangle(frame, (x1, y1), (x2, y2), cfg.COLOR_TEXT_DIM, 1, cv2.LINE_AA)
 
 
 def bar(frame: np.ndarray, x: int, y: int, w: int, h: int, frac: float, color) -> None:
@@ -84,67 +100,6 @@ def bar(frame: np.ndarray, x: int, y: int, w: int, h: int, frac: float, color) -
 
 
 # ==========================================================================
-# Background and static scene
-# ==========================================================================
-def _background(camera_frame: np.ndarray | None) -> np.ndarray:
-    """Return the canvas: a dimmed camera feed if available, else a flat fill."""
-    if camera_frame is None:
-        return np.full((cfg.FRAME_HEIGHT, cfg.FRAME_WIDTH, 3), cfg.COLOR_BG, dtype=np.uint8)
-    return cv2.convertScaleAbs(camera_frame, alpha=cfg.CAMERA_BG_ALPHA, beta=0.0)
-
-
-def _draw_ground(frame: np.ndarray) -> None:
-    """Fill the ground band and draw the ground line."""
-    gy = int(physics.ground_y())
-    cv2.rectangle(frame, (0, gy), (cfg.FRAME_WIDTH, cfg.FRAME_HEIGHT), cfg.COLOR_GROUND, -1)
-    cv2.line(frame, (0, gy), (cfg.FRAME_WIDTH, gy), cfg.COLOR_GROUND_LINE,
-             cfg.THICKNESS_GROUND, cv2.LINE_AA)
-
-
-def _draw_landing_zone(frame: np.ndarray) -> None:
-    """Draw the landing zone strip, flag and its label."""
-    gy = int(physics.ground_y())
-    cx = int(physics.landing_zone_center())
-    half = int(physics.landing_zone_half_width())
-    cv2.line(frame, (cx - half, gy), (cx + half, gy), cfg.COLOR_ZONE,
-             cfg.THICKNESS_ZONE, cv2.LINE_AA)
-    cv2.rectangle(frame, (cx - half, gy), (cx + half, gy + cfg.ZONE_MARK_HEIGHT),
-                  cfg.COLOR_ZONE_FILL, -1)
-
-    pole_top = gy - cfg.ZONE_FLAG_HEIGHT
-    cv2.line(frame, (cx, gy), (cx, pole_top), cfg.COLOR_TEXT_DIM, 2, cv2.LINE_AA)
-    flag = np.array([[cx, pole_top], [cx + cfg.ZONE_FLAG_WIDTH, pole_top + 10],
-                     [cx, pole_top + 22]], dtype=np.int32)
-    cv2.fillPoly(frame, [flag], cfg.COLOR_ZONE, cv2.LINE_AA)
-
-    label = cfg.UI_STRINGS["zone_label"].format(half=physics.landing_zone_half_width() / cfg.SCALE_PX_PER_M)
-    text(frame, label, (cx - half, pole_top - 12), cfg.FONT_SCALE_SMALL, cfg.COLOR_ZONE,
-         cfg.THICKNESS_TEXT_THIN)
-
-
-def _draw_thrower(frame: np.ndarray) -> None:
-    """Draw a minimal stick-figure thrower standing at the launch point."""
-    x = int(physics.launch_x())
-    gy = int(physics.ground_y())
-    head_y = gy - cfg.THROWER_HEAD_OFFSET
-    body_bottom = head_y + cfg.THROWER_HEAD_RADIUS + cfg.THROWER_BODY_LENGTH
-    cv2.circle(frame, (x, head_y), cfg.THROWER_HEAD_RADIUS, cfg.COLOR_THROWER, 2, cv2.LINE_AA)
-    cv2.line(frame, (x, head_y + cfg.THROWER_HEAD_RADIUS), (x, body_bottom),
-             cfg.COLOR_THROWER, 3, cv2.LINE_AA)
-    cv2.line(frame, (x, body_bottom), (x - cfg.THROWER_LEG_SPREAD, gy),
-             cfg.COLOR_THROWER, 3, cv2.LINE_AA)
-    cv2.line(frame, (x, body_bottom), (x + cfg.THROWER_LEG_SPREAD, gy),
-             cfg.COLOR_THROWER, 3, cv2.LINE_AA)
-    cv2.line(frame, (x, head_y + cfg.THROWER_HEAD_RADIUS + 18),
-             (x + cfg.THROWER_ARM_LENGTH, head_y + cfg.THROWER_HEAD_RADIUS + 2),
-             cfg.COLOR_THROWER, 3, cv2.LINE_AA)
-    text(frame, cfg.UI_STRINGS["thrower_label"], (x - 18, gy + 22),
-         cfg.FONT_SCALE_SMALL, cfg.COLOR_THROWER, cfg.THICKNESS_TEXT_THIN)
-
-
-# ==========================================================================
-# Hand, plane, trajectory
-# ==========================================================================
 def draw_hand(frame: np.ndarray, hand: Hand) -> None:
     """Draw the tracked hand skeleton, landmarks and pinch line."""
     pts = hand.raw_px
@@ -153,26 +108,27 @@ def draw_hand(frame: np.ndarray, hand: Hand) -> None:
         p2 = (int(pts[b][0]), int(pts[b][1]))
         cv2.line(frame, p1, p2, cfg.COLOR_HAND, cfg.THICKNESS_HAND, cv2.LINE_AA)
     for px, py in pts:
-        cv2.circle(frame, (int(px), int(py)), cfg.HAND_POINT_RADIUS, cfg.COLOR_HAND_POINT, -1)
+        cv2.circle(
+            frame, (int(px), int(py)), cfg.HAND_POINT_RADIUS, cfg.COLOR_HAND_POINT, -1
+        )
     p4 = pts[cfg.THUMB_TIP_IDX]
     p8 = pts[cfg.INDEX_TIP_IDX]
-    pinch_color = cfg.COLOR_PINCH_LINE if hand.pinch < cfg.PINCH_CLOSED else cfg.COLOR_PINCH_OPEN
-    cv2.line(frame, (int(p4[0]), int(p4[1])), (int(p8[0]), int(p8[1])),
-             pinch_color, 2, cv2.LINE_AA)
+    pinch_color = (
+        cfg.COLOR_PINCH_LINE if hand.pinch < cfg.PINCH_CLOSED else cfg.COLOR_PINCH_OPEN
+    )
+    cv2.line(
+        frame,
+        (int(p4[0]), int(p4[1])),
+        (int(p8[0]), int(p8[1])),
+        pinch_color,
+        2,
+        cv2.LINE_AA,
+    )
 
 
-def _plane_polygon(cx: float, cy: float, angle_deg: float, size: float) -> np.ndarray:
-    """Return the three outer vertices of the paper plane (nose forward)."""
-    # Local shape: nose at (+size, 0), two tail corners behind the centre.
-    local = np.array([
-        [size, 0.0],
-        [-size * 0.70, -size * 0.55],
-        [-size * 0.70, size * 0.55],
-    ], dtype=float)
-    return _rotate_translate(local, cx, cy, angle_deg)
-
-
-def _rotate_translate(local: np.ndarray, cx: float, cy: float, angle_deg: float) -> np.ndarray:
+def _rotate_translate(
+    local: np.ndarray, cx: float, cy: float, angle_deg: float
+) -> np.ndarray:
     """Rotate local points by angle_deg above horizontal and translate to (cx, cy)."""
     theta = -math.radians(angle_deg)  # image y points down, so "up" is negative angle
     cos_t, sin_t = math.cos(theta), math.sin(theta)
@@ -183,368 +139,379 @@ def _rotate_translate(local: np.ndarray, cx: float, cy: float, angle_deg: float)
     return pts
 
 
-def draw_plane(frame: np.ndarray, cx: float, cy: float, angle_deg: float,
-               size: float = cfg.PLANE_SIZE) -> None:
-    """Draw the paper plane (delta dart) at (cx, cy) heading angle_deg above horizontal."""
-    poly = _plane_polygon(cx, cy, angle_deg, size)
-    pts = np.round(poly).astype(np.int32)
-    cv2.fillPoly(frame, [pts], cfg.COLOR_PLANE, cv2.LINE_AA)
-    cv2.polylines(frame, [pts], True, (40, 40, 40), 1, cv2.LINE_AA)
-    # Centre crease from the nose to the tail notch.
-    notch = _rotate_translate(np.array([[-size * 0.70, 0.0]]), cx, cy, angle_deg)[0]
-    nose = poly[0]
-    cv2.line(frame, (int(nose[0]), int(nose[1])), (int(notch[0]), int(notch[1])),
-             (40, 40, 40), 1, cv2.LINE_AA)
+def draw_plane(
+    frame: np.ndarray,
+    cx: float,
+    cy: float,
+    angle_deg: float,
+    size: float = cfg.PLANE_SIZE,
+) -> None:
+    # Separate folds keep the dart readable even when it points down.
+    shape = np.array(
+        [
+            (1.2, 0),
+            (-1, -0.60),
+            (-0.54, -0.04),
+            (-0.48, 0.5),
+            (-0.21, 0.26),
+            (-0.85, 0.12),
+        ]
+    )
+    pts = np.rint(_rotate_translate(shape * size, cx, cy, angle_deg)).astype(np.int32)
+    for indices, color in [
+        ([0, 1, 2], (255, 255, 255)),
+        ([0, 2, 3], (171, 116, 75)),
+        ([0, 3, 4], (214, 157, 92)),
+        ([0, 5, 2], (255, 231, 199)),
+    ]:
+        cv2.fillConvexPoly(frame, pts[indices], color, cv2.LINE_AA)
+    cv2.polylines(frame, [pts[[0,1,2,5,4,3]]], True, (106, 71, 39), 1, cv2.LINE_AA)
 
 
-def _draw_trail(frame: np.ndarray, trail: list[tuple[float, float]]) -> None:
-    """Draw the flight trail polyline."""
-    if len(trail) < 2:
-        return
-    pts = np.round(np.array(trail)).astype(np.int32).reshape(-1, 1, 2)
-    cv2.polylines(frame, [pts], False, cfg.COLOR_TRAIL, cfg.THICKNESS_TRAIL, cv2.LINE_AA)
+INK = (61, 38, 21)
+MINT = (189, 244, 115)
+WHITE = (255, 249, 235)
+DIM = (218, 198, 169)
+GOLD = (99, 208, 255)
+CORAL = (126, 145, 255)
+GROUND = int(physics.ground_y())
 
 
-def _draw_preview(frame: np.ndarray, game: Game) -> None:
-    """Draw the predicted arc and landing marker while winding up."""
-    ctrl = game.controller
-    arc = physics.predicted_arc(ctrl.preview_power, ctrl.preview_angle_deg, game.current_wind)
-    if len(arc) < 2:
-        return
-    pts = np.round(np.array(arc)).astype(np.int32).reshape(-1, 1, 2)
-    cv2.polylines(frame, [pts], False, cfg.COLOR_ARC, cfg.THICKNESS_ARC, cv2.LINE_AA)
-    end_x, end_y = arc[-1]
-    if 0 <= end_x <= cfg.FRAME_WIDTH:
-        cv2.circle(frame, (int(end_x), int(min(end_y, physics.ground_y()))),
-                   7, cfg.COLOR_ARC_DOT, 2, cv2.LINE_AA)
+@lru_cache(maxsize=1)
+def landscape():
+    """Cache the still layers. Only the wind, clouds and aircraft move."""
+    sky = np.linspace((121, 61, 33), (149, 193, 252), GROUND, dtype=np.uint8)
+    frame = np.full((720, 1280, 3), INK, np.uint8)
+    frame[:GROUND] = sky[:, None, :]
+    for r, color in [
+        (103, (168, 176, 242)),
+        (87, (176, 208, 255)),
+        (75, (197, 237, 255)),
+    ]:
+        cv2.circle(frame, (1000, 286), r, color, -1, cv2.LINE_AA)
 
+    def polygon(path, color):
+        cv2.fillPoly(frame, [np.int32(path)], color, cv2.LINE_AA)
 
-# ==========================================================================
-# HUD widgets
-# ==========================================================================
-def _wind_widget(frame: np.ndarray, wind: float) -> None:
-    """Draw the wind label, arrow and numeric value right-aligned in the top-right."""
-    right = cfg.FRAME_WIDTH - cfg.MARGIN
-    y_label = cfg.MARGIN + 18
-    text_right(frame, cfg.UI_STRINGS["wind_label"], right, y_label,
-               cfg.FONT_SCALE_HUD, cfg.COLOR_TEXT, cfg.THICKNESS_TEXT)
-
-    if abs(wind) <= cfg.WIND_CALM_THRESHOLD:
-        name, color = cfg.UI_STRINGS["wind_calm"], cfg.COLOR_TEXT_DIM
-    elif wind > 0:
-        name, color = cfg.UI_STRINGS["wind_tail"], cfg.COLOR_OK
-    else:
-        name, color = cfg.UI_STRINGS["wind_head"], cfg.COLOR_BAD
-    value = cfg.UI_STRINGS["wind_value"].format(wind=wind)
-    line = f"{name}  {value}" if name != cfg.UI_STRINGS["wind_calm"] else value
-    text_right(frame, line, right, y_label + 28, cfg.FONT_SCALE_HUD, color,
-               cfg.THICKNESS_TEXT_THIN)
-
-    cx = int(cfg.FRAME_WIDTH - cfg.WIND_ARROW_MARGIN)
-    cy = int(cfg.WIND_ARROW_Y_FRAC * cfg.FRAME_HEIGHT)
-    length = int(abs(wind) / cfg.WIND_RANGE_PX_S2 * cfg.WIND_ARROW_MAX_LEN)
-    if length < 4:
-        cv2.circle(frame, (cx, cy), 5, cfg.COLOR_TEXT_DIM, 1, cv2.LINE_AA)
-        return
-    polarity = 1 if wind > 0 else -1
-    start = (cx - polarity * length // 2, cy)
-    end = (cx + polarity * length // 2, cy)
-    cv2.arrowedLine(frame, start, end, color, 3, cv2.LINE_AA, tipLength=0.25)
-
-
-def _power_widget(frame: np.ndarray, game: Game, fx_on: bool, pulse: float) -> None:
-    """Draw power/angle/wind-up bars at the bottom centre while holding the plane."""
-    ctrl = game.controller
-    cx = cfg.FRAME_WIDTH // 2
-    bar_x = cx - cfg.BAR_WIDTH // 2
-    y = int(cfg.HUD_POWER_TEXT_Y * cfg.FRAME_HEIGHT)
-
-    if ctrl.state == ControlState.WINDUP:
-        power, angle = ctrl.preview_power, ctrl.preview_angle_deg
-    else:
-        power, angle = 0.0, cfg.DEFAULT_AIM_ANGLE_DEG
-
-    label = cfg.UI_STRINGS["power_label"].format(pct=power * 100.0)
-    text(frame, label, (bar_x, y - cfg.HUD_BAR_PAD), cfg.FONT_SCALE_HUD,
-         cfg.COLOR_TEXT, cfg.THICKNESS_TEXT_THIN)
-    bar_color = cfg.COLOR_ACCENT
-    if fx_on:
-        # Pulse modulates brightness only; the filled length is the real power.
-        b, g, r = bar_color
-        k = 0.65 + 0.35 * pulse
-        bar_color = (int(b * k), int(g * k), int(r * k))
-    bar(frame, bar_x, y, cfg.BAR_WIDTH, cfg.BAR_HEIGHT, power, bar_color)
-
-    angle_txt = cfg.UI_STRINGS["angle_label"].format(deg=angle)
-    text(frame, angle_txt, (bar_x + cfg.BAR_WIDTH + cfg.HUD_BAR_PAD, y + cfg.BAR_HEIGHT - 2),
-         cfg.FONT_SCALE_HUD, cfg.COLOR_TEXT, cfg.THICKNESS_TEXT_THIN)
-
-    windup_y = y + cfg.BAR_HEIGHT + cfg.HUD_BAR_PAD
-    frac = ctrl.windup_progress / cfg.WINDUP_PREVIEW_FULL
-    text(frame, cfg.UI_STRINGS["windup_label"], (bar_x - 84, windup_y + 11),
-         cfg.FONT_SCALE_SMALL, cfg.COLOR_TEXT_DIM, cfg.THICKNESS_TEXT_THIN)
-    bar(frame, bar_x, windup_y, cfg.BAR_WIDTH, 8, frac, cfg.COLOR_WARN)
-
-
-def _state_hint(game: Game) -> str:
-    """Return the contextual control hint for the current controller state."""
-    state = game.controller.state
-    if game.state == GameState.RESULT:
-        return cfg.UI_STRINGS["state_result"]
-    if game.state == GameState.PLAY:
-        if state == ControlState.HOLD:
-            return cfg.UI_STRINGS["state_grip"]
-        if state == ControlState.WINDUP:
-            return cfg.UI_STRINGS["state_windup"]
-        if state == ControlState.COOLDOWN:
-            return cfg.UI_STRINGS["state_cooldown"]
-        if state == ControlState.IDLE:
-            return cfg.UI_STRINGS["state_idle"]
-    return ""
-
-
-def _draw_hud(frame: np.ndarray, game: Game, fx_on: bool, pulse: float) -> None:
-    """Draw counters, wind widget, state hints, transient messages and footer."""
-    left = cfg.MARGIN
-    top = cfg.MARGIN + 22
-    total = cfg.THROWS_PER_GAME
-
-    throw_txt = cfg.UI_STRINGS["throw_counter"].format(n=game.throw_number, total=total)
-    hits_txt = cfg.UI_STRINGS["hits_counter"].format(hits=game.hits, total=total)
-    text(frame, throw_txt, (left, top), cfg.FONT_SCALE_HUD, cfg.COLOR_TEXT, cfg.THICKNESS_TEXT)
-    text(frame, hits_txt, (left, top + 28), cfg.FONT_SCALE_HUD, cfg.COLOR_ACCENT, cfg.THICKNESS_TEXT)
-
-    _wind_widget(frame, game.current_wind)
-
-    hint = _state_hint(game)
-    if hint and game.state == GameState.PLAY:
-        text_centered(frame, hint, cfg.FRAME_WIDTH // 2,
-                      int(cfg.HINT_Y_FRAC * cfg.FRAME_HEIGHT),
-                      cfg.FONT_SCALE_HUD, cfg.COLOR_WARN, cfg.THICKNESS_TEXT_THIN)
-
-    if game.plane_in_hand:
-        _power_widget(frame, game, fx_on, pulse)
-
-    message = game.controller.active_message(game.clock)
-    if message:
-        text_centered(frame, message, cfg.FRAME_WIDTH // 2, int(cfg.FRAME_HEIGHT * 0.70),
-                      cfg.FONT_SCALE_LARGE, cfg.COLOR_BAD, cfg.THICKNESS_TEXT)
-
-    footer = cfg.UI_STRINGS["help"]
-    text(frame, footer, (left, cfg.FRAME_HEIGHT - 18), cfg.FONT_SCALE_SMALL,
-         cfg.COLOR_TEXT_DIM, cfg.THICKNESS_TEXT_THIN)
-    fx_txt = cfg.UI_STRINGS["fx_label"].format(
-        state=cfg.UI_STRINGS["fx_on"] if fx_on else cfg.UI_STRINGS["fx_off"])
-    w, _ = text_size(fx_txt, cfg.FONT_SCALE_SMALL, cfg.THICKNESS_TEXT_THIN)
-    text(frame, fx_txt, (cfg.FRAME_WIDTH - cfg.MARGIN - w, cfg.FRAME_HEIGHT - 18),
-         cfg.FONT_SCALE_SMALL, cfg.COLOR_TEXT_DIM, cfg.THICKNESS_TEXT_THIN)
-
-
-def _no_hand_banner(frame: np.ndarray, game: Game) -> None:
-    """Show the NO HAND hint when a hand is expected but absent."""
-    if game.state == GameState.FLY:
-        # Flight continues without the hand; only a small reminder is shown.
-        text_centered(frame, cfg.UI_STRINGS["no_hand"], cfg.FRAME_WIDTH // 2,
-                      int(cfg.HINT_Y_FRAC * cfg.FRAME_HEIGHT),
-                      cfg.FONT_SCALE_HUD, cfg.COLOR_WARN, cfg.THICKNESS_TEXT_THIN)
-        return
-    if game.state == GameState.RESULT:
-        # Keep the RESULT panel readable: put the banner below it.
-        y = int(cfg.RESULT_NO_HAND_Y_FRAC * cfg.FRAME_HEIGHT)
-    else:
-        y = int(cfg.FRAME_HEIGHT * 0.46)
-    text_centered(frame, cfg.UI_STRINGS["no_hand"], cfg.FRAME_WIDTH // 2, y,
-                  cfg.FONT_SCALE_LARGE, cfg.COLOR_WARN, cfg.THICKNESS_TEXT)
-
-
-# ==========================================================================
-# Overlays
-# ==========================================================================
-def _overlay_intro(frame: np.ndarray) -> None:
-    """Draw the INTRO panel: title, goal, hints."""
-    w = int(cfg.FRAME_WIDTH * 0.66)
-    h = int(cfg.FRAME_HEIGHT * 0.66)
-    x1 = (cfg.FRAME_WIDTH - w) // 2
-    y1 = (cfg.FRAME_HEIGHT - h) // 2
-    x2, y2 = x1 + w, y1 + h
-    panel(frame, x1, y1, x2, y2)
-    cx = cfg.FRAME_WIDTH // 2
-    y = int(cfg.INTRO_TITLE_Y_FRAC * cfg.FRAME_HEIGHT)
-
-    text_centered(frame, cfg.UI_STRINGS["title"], cx, y, cfg.FONT_SCALE_TITLE,
-                  cfg.COLOR_ACCENT, 3)
-    y += cfg.LINE_SPACING_LARGE
-    for key, color in (("intro_goal", cfg.COLOR_TEXT), ("intro_wind", cfg.COLOR_TEXT),
-                       ("intro_hints", cfg.COLOR_ACCENT), ("intro_grip", cfg.COLOR_TEXT_DIM),
-                       ("intro_swing", cfg.COLOR_TEXT_DIM), ("intro_open", cfg.COLOR_TEXT_DIM)):
-        text_centered(frame, cfg.UI_STRINGS[key], cx, y, cfg.FONT_SCALE_MEDIUM, color,
-                      cfg.THICKNESS_TEXT_THIN)
-        y += cfg.LINE_SPACING
-    y += cfg.LINE_SPACING // 2
-    text_centered(frame, cfg.UI_STRINGS["intro_start"], cx, y, cfg.FONT_SCALE_MEDIUM,
-                  cfg.COLOR_OK, cfg.THICKNESS_TEXT_THIN)
-    y += cfg.LINE_SPACING - 4
-    text_centered(frame, cfg.UI_STRINGS["intro_hand"], cx, y, cfg.FONT_SCALE_SMALL,
-                  cfg.COLOR_TEXT_DIM, cfg.THICKNESS_TEXT_THIN)
-
-
-def _overlay_result(frame: np.ndarray, game: Game) -> None:
-    """Draw the RESULT panel: HIT/MISS, error, wind, next prompt."""
-    result = game.last_throw
-    if result is None:
-        return
-    w = int(cfg.FRAME_WIDTH * cfg.RESULT_PANEL_W_FRAC)
-    h = int(cfg.FRAME_HEIGHT * cfg.RESULT_PANEL_H_FRAC)
-    x1 = (cfg.FRAME_WIDTH - w) // 2
-    y1 = int(cfg.FRAME_HEIGHT * 0.14)
-    x2, y2 = x1 + w, y1 + h
-    panel(frame, x1, y1, x2, y2)
-    cx = cfg.FRAME_WIDTH // 2
-    y = y1 + cfg.PANEL_PAD + 24
-
-    text_centered(frame, cfg.UI_STRINGS["result_throw"].format(n=result.index, total=cfg.THROWS_PER_GAME),
-                  cx, y, cfg.FONT_SCALE_MEDIUM, cfg.COLOR_TEXT_DIM, cfg.THICKNESS_TEXT_THIN)
-    y += cfg.LINE_SPACING_LARGE
-    status = cfg.UI_STRINGS["result_hit"] if result.hit else cfg.UI_STRINGS["result_miss"]
-    color = cfg.COLOR_OK if result.hit else cfg.COLOR_BAD
-    text_centered(frame, status, cx, y, cfg.FONT_SCALE_TITLE, color, 3)
-    y += cfg.LINE_SPACING_LARGE
-    if result.outcome == physics.OUTCOME_OUT:
-        text_centered(frame, cfg.UI_STRINGS["result_out"], cx, y, cfg.FONT_SCALE_MEDIUM,
-                      cfg.COLOR_TEXT_DIM, cfg.THICKNESS_TEXT_THIN)
-        y += cfg.LINE_SPACING - 6
-    text_centered(frame, cfg.UI_STRINGS["result_error"].format(error=result.error_m),
-                  cx, y, cfg.FONT_SCALE_LARGE, cfg.COLOR_TEXT, cfg.THICKNESS_TEXT)
-    y += cfg.LINE_SPACING
-    text_centered(frame, cfg.UI_STRINGS["result_wind"].format(wind=result.wind),
-                  cx, y, cfg.FONT_SCALE_HUD, cfg.COLOR_TEXT_DIM, cfg.THICKNESS_TEXT_THIN)
-    y += cfg.LINE_SPACING
-    last_round = result.index >= cfg.THROWS_PER_GAME
-    prompt = cfg.UI_STRINGS["result_last"] if last_round else cfg.UI_STRINGS["state_result"]
-    text_centered(frame, prompt, cx, y, cfg.FONT_SCALE_HUD, cfg.COLOR_WARN,
-                  cfg.THICKNESS_TEXT_THIN)
-
-
-def _overlay_final(frame: np.ndarray, game: Game) -> None:
-    """Draw the FINAL panel: hits, average error, best throw, per-throw wind."""
-    w = int(cfg.FRAME_WIDTH * cfg.FINAL_PANEL_W_FRAC)
-    h = int(cfg.FRAME_HEIGHT * cfg.FINAL_PANEL_H_FRAC)
-    x1 = (cfg.FRAME_WIDTH - w) // 2
-    y1 = (cfg.FRAME_HEIGHT - h) // 2
-    x2, y2 = x1 + w, y1 + h
-    panel(frame, x1, y1, x2, y2)
-    cx = cfg.FRAME_WIDTH // 2
-    y = y1 + cfg.PANEL_PAD + 20
-
-    text_centered(frame, cfg.UI_STRINGS["final_title"], cx, y, cfg.FONT_SCALE_TITLE,
-                  cfg.COLOR_ACCENT, 3)
-    y += cfg.LINE_SPACING_LARGE
-
-    best = game.best_throw
-    best_txt = cfg.UI_STRINGS["final_none"]
-    if best is not None:
-        best_txt = cfg.UI_STRINGS["final_best_item"].format(n=best.index, error=best.error_m)
-    lines = [
-        (cfg.UI_STRINGS["final_hits"].format(hits=game.hits, total=cfg.THROWS_PER_GAME), cfg.COLOR_TEXT),
-        (cfg.UI_STRINGS["final_avg"].format(avg=game.average_error), cfg.COLOR_TEXT),
-        (cfg.UI_STRINGS["final_best"].format(best=best_txt), cfg.COLOR_TEXT),
-    ]
-    for line, color in lines:
-        text_centered(frame, line, cx, y, cfg.FONT_SCALE_LARGE, color, cfg.THICKNESS_TEXT)
-        y += cfg.LINE_SPACING
-    y += 6
-    for result in game.throws:
-        status = cfg.UI_STRINGS["result_hit"] if result.hit else cfg.UI_STRINGS["result_miss"]
-        line = cfg.UI_STRINGS["final_line"].format(
-            n=result.index, status=status, error=result.error_m, wind=result.wind)
-        color = cfg.COLOR_OK if result.hit else cfg.COLOR_BAD
-        text_centered(frame, line, cx, y, cfg.FONT_SCALE_HUD, color, cfg.THICKNESS_TEXT_THIN)
-        y += cfg.LINE_SPACING - 6
-    y += 10
-    text_centered(frame, cfg.UI_STRINGS["final_restart"], cx, y, cfg.FONT_SCALE_LARGE,
-                  cfg.COLOR_OK, cfg.THICKNESS_TEXT)
-
-
-def _overlay_paused(frame: np.ndarray) -> None:
-    """Draw the paused banner over everything."""
-    w, h = 560, 90
-    x1 = (cfg.FRAME_WIDTH - w) // 2
-    y1 = (cfg.FRAME_HEIGHT - h) // 2
-    panel(frame, x1, y1, x1 + w, y1 + h, cfg.BANNER_ALPHA)
-    text_centered(frame, cfg.UI_STRINGS["paused"], cfg.FRAME_WIDTH // 2,
-                  y1 + h // 2 + 10, cfg.FONT_SCALE_LARGE, cfg.COLOR_WARN, cfg.THICKNESS_TEXT)
-
-
-# ==========================================================================
-# Public entry point
-# ==========================================================================
-def draw_frame(game: Game, camera_frame: np.ndarray | None, hand: Hand | None,
-               fx=None, pulse_value: float = 0.5) -> np.ndarray:
-    """Render one complete frame (scene, hand, plane, HUD and overlays).
-
-    Args:
-        game: current Game state.
-        camera_frame: canvas-sized BGR frame from the camera/video, or None.
-        hand: current smoothed Hand (for drawing), or None.
-        fx: optional Fx instance; None means effects are disabled.
-        pulse_value: 0..1 pulse factor from fx.pulse() for the power bar.
-
-    Returns:
-        The rendered BGR canvas.
-    """
-    frame = _background(camera_frame)
-    _draw_ground(frame)
-    _draw_landing_zone(frame)
-    _draw_thrower(frame)
-
-    if fx is not None:
-        fx.draw(frame, game.current_wind)
-
-    if hand is not None and not game.paused:
-        draw_hand(frame, hand)
-
-    _draw_plane_and_arc(frame, game)
-    _draw_hud(frame, game, fx_on=fx is not None, pulse=pulse_value)
-
-    if game.state == GameState.INTRO:
-        _overlay_intro(frame)
-    elif game.state == GameState.RESULT:
-        _overlay_result(frame, game)
-    elif game.state == GameState.FINAL:
-        _overlay_final(frame, game)
-
-    if not game.hand_present and not game.paused and (game.needs_hand or game.state == GameState.FLY):
-        _no_hand_banner(frame, game)
-    if game.paused:
-        _overlay_paused(frame)
-
+    for x, y, w in [
+        (-40, 300, 340),
+        (330, 365, 370),
+        (708, 281, 347),
+        (1105, 353, 320),
+        (1330, 246, 280),
+    ]:
+        polygon([(x - w, 570), (x, y), (x + w, 570)], (167, 139, 123))
+        polygon(
+            [(x, y), (x + w, 570), (x + 40, 570), (x + 60, y + 133), (x + 20, y + 94)],
+            (157, 116, 98),
+        )
+        polygon(
+            [
+                (x - w * 0.25, y + (570 - y) * 0.25),
+                (x, y),
+                (x + w * 0.31, y + (570 - y) * 0.31),
+                (x + 32, y + 45),
+                (x + 18, y + 61),
+                (x - 8, y + 34),
+                (x - 37, y + 55),
+            ],
+            (231, 220, 207),
+        )
+    rng = np.random.default_rng(42)
+    for i, color in enumerate([(145, 106, 82), (117, 88, 54), (88, 67, 34)]):
+        ridge = [
+            (
+                x,
+                int(
+                    455
+                    + i * 66
+                    + 47 * math.sin(x / 143 + i * 2)
+                    + rng.integers(-14, 14)
+                ),
+            )
+            for x in range(0, 1321, 40)
+        ]
+        polygon(ridge + [(1320, GROUND), (0, GROUND)], color)
+        if i:
+            for x in range(0, 1280, 8):
+                y = int(np.interp(x, *zip(*ridge))) + 6
+                h = int(rng.integers(10, 25 + i * 12))
+                polygon([(x - 9, y), (x, y - h), (x + 9, y)], color)
+    cv2.line(frame, (0, GROUND), (1279, GROUND), (133, 179, 161), 2)
     return frame
 
 
-def _draw_plane_and_arc(frame: np.ndarray, game: Game) -> None:
-    """Draw the plane in the hand, the flight, the trail and the preview arc."""
-    plane = game.plane
+def goal(frame, g):
+    x, w = int(physics.landing_zone_center()), int(g.half_width)
+    y = GROUND
+    cv2.rectangle(frame, (x - w, y - 5), (x + w, y + 5), GOLD, -1)
+    for edge in (x - w, x + w):
+        cv2.line(frame, (edge, y), (edge, y - 18), GOLD, 3)
+    cv2.line(frame, (x, y), (x, y - 78), WHITE, 2)
+    cv2.fillConvexPoly(
+        frame, np.int32([(x, y - 78), (x + 42, y - 65), (x, y - 54)]), GOLD, cv2.LINE_AA
+    )
+    text_centered(
+        frame,
+        f"+/- {g.half_width / cfg.SCALE_PX_PER_M:.2f} m",
+        x,
+        y + 34,
+        0.52,
+        GOLD,
+        1,
+    )
+
+
+def flight(frame, g):
+    plane = g.plane
     if plane is not None:
-        _draw_trail(frame, plane.trail)
-    if game.state == GameState.FLY and plane is not None and plane.flying:
-        draw_plane(frame, plane.x, plane.y, plane.heading_deg())
-    elif game.state == GameState.RESULT and plane is not None:
-        draw_plane(frame, plane.x, min(plane.y, physics.ground_y()), plane.heading_deg())
-    elif game.plane_in_hand:
-        _draw_plane_in_hand(frame, game)
-    if game.winding_up:
-        _draw_preview(frame, game)
+        if len(plane.trail) > 1:
+            cv2.polylines(frame, [np.int32(plane.trail)], False, WHITE, 2, cv2.LINE_AA)
+        if plane.flying:
+            draw_plane(frame, plane.x, plane.y, plane.heading_deg(), 27)
+        elif plane.outcome == physics.OUTCOME_GROUND:
+            age = g.result_timer
+            bounce = 14 * abs(math.sin(age * 12)) * math.exp(-5 * age)
+            draw_plane(frame, plane.x, GROUND - 11 - bounce, -7, 27)
+            if g.fx_enabled and age < 0.9:
+                for i in range(20):
+                    a = math.pi * i / 19
+                    x = int(plane.x + math.cos(a) * age * 154)
+                    y = int(GROUND - 8 - math.sin(a) * age * 320 + 305 * age * age)
+                    if y < GROUND:
+                        cv2.circle(
+                            frame,
+                            (x, y),
+                            3,
+                            (GOLD, MINT, WHITE)[i % 3] if g.last_throw.hit else DIM,
+                            -1,
+                        )
+    elif g.plane_in_hand:
+        c = g.controller
+        if g.winding_up:
+            arc = physics.predicted_arc(
+                c.preview_power, c.preview_angle_deg, g.current_wind
+            )
+            for x, y in arc[::2]:
+                cv2.circle(frame, (int(x), int(y)), 3, MINT, -1, cv2.LINE_AA)
+            cv2.circle(frame, tuple(np.int32(arc[-1])), 9, MINT, 2, cv2.LINE_AA)
+        draw_plane(
+            frame, physics.launch_x(), physics.launch_y(), c.preview_angle_deg, 34
+        )
 
 
-def _draw_plane_in_hand(frame: np.ndarray, game: Game) -> None:
-    """Draw the plane at the hand's pinch point, tilted to the preview heading."""
-    ctrl = game.controller
-    hand = game.hand
-    angle = ctrl.preview_angle_deg if ctrl.state == ControlState.WINDUP else cfg.DEFAULT_AIM_ANGLE_DEG
-    if hand is not None:
-        pts = hand.raw_px
-        pinch = (pts[cfg.THUMB_TIP_IDX] + pts[cfg.INDEX_TIP_IDX]) * 0.5
-        cx, cy = float(pinch[0]), float(pinch[1])
+def menu(frame, g):
+    draw_plane(frame, 888, 237, 16 + 3 * math.sin(g.clock * 2), 146)
+    cv2.rectangle(frame, (54, 53), (634, 663), INK, -1)
+    text(frame, "PAPER PLANE", (94, 154), 2.02, WHITE, 4)
+    text(frame, "Land beside the flag. Aim for the centre.", (96, 204), 0.63, DIM, 1)
+    text(frame, "DIFFICULTY", (96, 281), 0.55, MINT, 1)
+    for i, label in enumerate(("Easy", "Normal", "Expert")):
+        selected = g.level == label
+        text(
+            frame,
+            f"{i + 1}  {label}",
+            (96 + i * 167, 325),
+            0.69,
+            WHITE if selected else DIM,
+            2 if selected else 1,
+        )
+        if selected:
+            cv2.line(frame, (96 + i * 167, 340), (220 + i * 167, 340), MINT, 3)
+    mode = "Practice / unlimited" if g.practice else "Challenge / 3 throws"
+    text(frame, "T    " + mode, (96, 402), 0.73, WHITE)
+    text(frame, "H    How to play", (96, 449), 0.73, WHITE)
+    text(frame, "Personal best   " + str(g.record) + " / 300", (96, 503), 0.58, DIM, 1)
+    cv2.rectangle(frame, (96, 535), (587, 597), MINT, -1)
+    label = "K   PLAY WITH KEYBOARD" if g.camera_lost else "SPACE   START"
+    text_centered(frame, label, 342, 575, 0.76, INK)
+    text(frame, "X   Fullscreen       Q   Quit", (96, 633), 0.55, DIM, 1)
+    if g.camera_lost:
+        text(frame, "Camera offline     C   Retry", (725, 672), 0.78, GOLD)
+    elif not g.demo:
+        text(frame, "K   Switch to keyboard", (725, 672), 0.66, WHITE)
+
+
+def tutorial(frame, g):
+    cv2.rectangle(frame, (140, 84), (1140, 635), INK, -1)
+    text(frame, "HOW TO PLAY", (207, 181), 1.42, WHITE, 3)
+    steps = (
+        (
+            ("Set power", "A reduces power. D adds power."),
+            ("Aim", "W raises the nose. S lowers it."),
+            ("Launch", "Press SPACE to throw and again to continue."),
+        )
+        if g.demo
+        else (
+            ("Pinch", "Hold thumb and index finger together."),
+            ("Wind up", "Move your hand left and down."),
+            ("Throw", "Swing right and up. Open your fingers."),
+        )
+    )
+    for i, (title, copy) in enumerate(steps):
+        y = 266 + 84 * i
+        text(frame, f"0{i + 1}   {title}", (210, y), 0.76, MINT)
+        text(frame, copy, (485, y), 0.66, WHITE, 1)
+    text(
+        frame,
+        "Land inside the gold strip. The centre is worth 100 points.",
+        (210, 515),
+        0.68,
+        DIM,
+        1,
+    )
+    text(frame, "SPACE   Continue        M   Menu", (210, 584), 0.74, GOLD)
+
+
+def hud(frame, g):
+    cv2.rectangle(frame, (0, 0), (1279, 87), INK, -1)
+    status = "PRACTICE" if g.practice else f"THROW   {g.throw_number} / 3"
+    text(frame, status, (32, 37), 0.72, WHITE)
+    text(frame, g.level.upper(), (32, 68), 0.51, DIM, 1)
+    if not g.practice:
+        text(frame, f"{g.score} PTS", (271, 37), 0.72, MINT)
+        text(frame, f"{g.hits} HITS", (271, 68), 0.51, DIM, 1)
+    wind = g.current_wind
+    name = "CALM" if abs(wind) < 1 else ("TAILWIND" if wind > 0 else "HEADWIND")
+    text_right(frame, name, 1244, 37, 0.69, GOLD)
+    text_right(frame, f"{wind:+.0f} px/s^2", 1244, 68, 0.55, WHITE, 1)
+    if abs(wind) >= 1:
+        dx = int(math.copysign(12 + abs(wind) * 0.54, wind))
+        cv2.arrowedLine(
+            frame, (970 - dx, 43), (970 + dx, 43), GOLD, 3, cv2.LINE_AA, tipLength=0.24
+        )
+    c = g.controller
+    if g.state == GameState.PLAY:
+        guide = {
+            ControlState.IDLE: "Pinch to grip",
+            ControlState.HOLD: "Pull left and down",
+            ControlState.WINDUP: "Swing up and right, then release",
+        }
+        tip = (
+            "A/D Power    W/S Angle    SPACE Throw"
+            if g.demo
+            else guide.get(c.state, "Ready")
+        )
+        text_centered(frame, c.active_message(g.clock) or tip, 654, 52, 0.59, WHITE, 1)
+        if g.plane_in_hand:
+            text(frame, f"POWER  {c.preview_power:.0%}", (42, 660), 0.58, WHITE)
+            bar(frame, 209, 648, 207, 12, c.preview_power, MINT)
+            text(
+                frame, f"ANGLE  {c.preview_angle_deg:.0f} deg", (470, 660), 0.58, WHITE
+            )
+    text(
+        frame,
+        "M  Menu      H  Help      P  Pause      R  Restart      F  Effects      X  Fullscreen      Q  Quit",
+        (42, 700),
+        0.52,
+        DIM,
+        1,
+    )
+
+
+def result(frame, g):
+    t = g.last_throw
+    cv2.rectangle(frame, (70, 154), (593, 462), INK, -1)
+    text(
+        frame,
+        ("HIT" if t.hit else "MISS") + f"    +{t.points} pts",
+        (108, 227),
+        1.22,
+        MINT if t.hit else CORAL,
+        3,
+    )
+    desc = (
+        f"Error   {t.error_m:.2f} m"
+        if t.outcome == physics.OUTCOME_GROUND
+        else "No landing"
+    )
+    text(frame, desc, (110, 287), 0.8, WHITE)
+    text(
+        frame,
+        f"Power {t.power:.0%}     Angle {t.angle_deg:.0f} deg",
+        (110, 332),
+        0.65,
+        DIM,
+        1,
+    )
+    prompt = (
+        "SPACE   Results"
+        if g.complete
+        else ("SPACE   Next throw" if g.demo else "Pinch for next throw")
+    )
+    text(frame, prompt, (110, 412), 0.74, GOLD)
+
+
+def final(frame, g):
+    cv2.rectangle(frame, (173, 56), (1107, 657), INK, -1)
+    text(frame, "FLIGHT REPORT", (236, 146), 1.32, WHITE, 3)
+    text_right(frame, f"{g.score} / 300", 1040, 146, 1.12, MINT, 3)
+    best = (
+        "-"
+        if not g.best_throw
+        else f"#{g.best_throw.index}  {g.best_throw.error_m:.2f} m"
+    )
+    avg = "-" if g.average_error is None else f"{g.average_error:.2f} m"
+    text(
+        frame,
+        f"Hits  {g.hits}/3      Average  {avg}      Best  {best}",
+        (237, 213),
+        0.69,
+        WHITE,
+        1,
+    )
+    for x, label in zip(
+        (240, 439, 619, 790, 946), ("THROW", "WIND", "ERROR", "RESULT", "PTS")
+    ):
+        text(frame, label, (x, 289), 0.56, DIM, 1)
+    for i, t in enumerate(g.throws):
+        error = f"{t.error_m:.2f} m" if t.outcome == physics.OUTCOME_GROUND else "-"
+        row = (
+            str(t.index),
+            f"{t.wind:+.0f}",
+            error,
+            "HIT" if t.hit else "MISS",
+            str(t.points),
+        )
+        for x, value in zip((240, 439, 619, 790, 946), row):
+            text(frame, value, (x, 345 + i * 55), 0.71, MINT if t.hit else CORAL)
+    record = (
+        "Could not save record"
+        if g.save_failed
+        else f"{g.level}    Personal best   {g.record} pts"
+    )
+    text(frame, record, (237, 534), 0.7, WHITE, 1)
+    text(
+        frame, "R   Play again        M   Menu        Q   Quit", (237, 605), 0.71, GOLD
+    )
+
+
+def draw_frame(game, camera_frame, hand, fx=None, pulse_value=0.5):
+    frame = landscape().copy()
+    if fx is not None:
+        fx.draw(frame, game.current_wind)
+    if game.tutorial:
+        tutorial(frame, game)
+    elif game.state == GameState.INTRO:
+        menu(frame, game)
+    elif game.state == GameState.FINAL:
+        final(frame, game)
     else:
-        cx, cy = physics.launch_x(), physics.launch_y()
-    draw_plane(frame, cx, cy, angle, cfg.PLANE_SIZE * cfg.PLANE_IN_HAND_SCALE)
+        goal(frame, game)
+        flight(frame, game)
+        hud(frame, game)
+        if game.state == GameState.RESULT:
+            result(frame, game)
+        if camera_frame is not None and game.state != GameState.FLY:
+            camera = camera_frame.copy()
+            if hand is not None:
+                draw_hand(camera, hand)
+            frame[102:237, 1020:1260] = cv2.resize(camera, (240, 135))
+        if game.hint and game.state != GameState.FLY:
+            cv2.rectangle(frame, (310, 103), (970, 153), INK, -1)
+            text_centered(frame, game.hint, 640, 136, 0.67, GOLD, 1)
+        if game.paused:
+            cv2.rectangle(frame, (395, 278), (885, 413), INK, -1)
+            text_centered(frame, "PAUSED", 640, 342, 1.3, WHITE, 3)
+            text_centered(frame, "P   Resume", 640, 390, 0.68, MINT)
+    return frame

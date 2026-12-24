@@ -119,6 +119,8 @@ class Plane:
     outcome: str = OUTCOME_FLYING
     trail: list[tuple[float, float]] = field(default_factory=list)
 
+    remainder: float = 0.0
+
     @classmethod
     def launched(cls, power: float, aim_angle_deg: float, wind_x: float,
                  x: float | None = None, y: float | None = None) -> Plane:
@@ -134,7 +136,7 @@ class Plane:
     def clone(self) -> Plane:
         """Return an independent copy of the plane (used for previews)."""
         return Plane(self.x, self.y, self.vx, self.vy, self.wind_x,
-                     self.elapsed, self.outcome, list(self.trail))
+                     self.elapsed, self.outcome, list(self.trail), self.remainder)
 
     @property
     def flying(self) -> bool:
@@ -160,7 +162,15 @@ class Plane:
             return self.outcome
         wind = self.wind_x if wind_x is None else wind_x
         self.wind_x = wind
-        sub_dt = dt / cfg.PHYSICS_SUBSTEPS
+        # Keep the numerical step identical for prediction and live playback.
+        self.remainder += max(0.0, dt)
+        while self.flying and self.remainder + 1e-12 >= cfg.PREVIEW_DT:
+            self.remainder -= cfg.PREVIEW_DT
+            self._tick(wind)
+        return self.outcome
+
+    def _tick(self, wind: float) -> None:
+        sub_dt = cfg.PREVIEW_DT / cfg.PHYSICS_SUBSTEPS
         state = [self.x, self.y, self.vx, self.vy]
         for _ in range(cfg.PHYSICS_SUBSTEPS):
             _euler_substep(state, sub_dt, wind)
@@ -176,7 +186,6 @@ class Plane:
         self.trail.append((self.x, self.y))
         if len(self.trail) > cfg.TRAIL_MAX_POINTS:
             del self.trail[0]
-        return self.outcome
 
 
 def simulate_flight(power: float, aim_angle_deg: float, wind_x: float,
@@ -198,8 +207,12 @@ def predicted_arc(power: float, aim_angle_deg: float, wind_x: float,
                   max_time: float | None = None) -> list[tuple[float, float]]:
     """Return the polyline of the predicted trajectory for the WINDUP preview."""
     limit = cfg.MAX_FLIGHT_TIME if max_time is None else max_time
-    plane = simulate_flight(power, aim_angle_deg, wind_x, max_time=limit)
-    return list(plane.trail)
+    plane = Plane.launched(power, aim_angle_deg, wind_x)
+    arc = [(plane.x, plane.y)]
+    while plane.flying and plane.elapsed < limit:
+        plane.step(cfg.PREVIEW_DT)
+        arc.append((plane.x, plane.y))
+    return arc
 
 
 def make_wind(rng) -> float:

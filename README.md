@@ -4,6 +4,27 @@ A 2D side-view party game: pinch a virtual paper plane with your hand, swing
 your arm to wind up, and open your fingers to throw it into a landing zone
 while compensating for a random wind that changes every throw.
 
+**Для защиты** — [сценарий показа и эксперимент](DEMO.md).
+Запуск без камеры — `python main.py --demo`.
+
+## Quick start
+
+From the repository on Linux, run `./play` with Python 3.12 installed. The first
+run sets up missing dependencies in .venv. Use `./play --demo` for direct
+keyboard play or `./play --demo --practice --level Easy --fullscreen`.
+Press M for the menu, 1/2/3 for Easy/Normal/Expert, T to toggle unlimited
+calm practice, H for instructions and X for fullscreen. If the camera fails,
+C retries and K starts a new keyboard game. Press SPACE between keyboard throws.
+
+The target half-width is 96/64/40 px and the wind limit is 40/80/100 px/s².
+A hit scores round(100 − 50 × distance / half-width). A miss scores zero.
+Only completed challenges update ~/.paperplane records, separated by level
+and input method. Video playback and practice never update records.
+
+Run `./play --selftest`, `.venv/bin/python -m unittest` and
+`.venv/bin/python experiment.py` without a camera or display.
+See [slides](Presentation.pdf) and [report](Report.pdf).
+
 ## 1. Purpose and goal
 
 **Who / why.** This project is a small, fully offline computer-vision game
@@ -23,10 +44,10 @@ The direction of the swing sets the launch angle, and the hand speed at release
 sets the throw power. Every throw shows its result immediately.
 
 **What result the player gets.** After three throws the game reports how many
-landed in the zone (out of 3), the average error in metres, the best throw, and
+landed in the zone (out of 3), the mean error and best throw among ground landings, and
 the wind that applied to each throw.
 
-## 2. Scenario and success rule
+## 2. Scenario and success rule (Normal, camera challenge)
 
 - The game is a **2D side view** (deliberate — MediaPipe provides reliable 2D
   landmarks, not depth).
@@ -39,7 +60,7 @@ the wind that applied to each throw.
 - **Success rule:** a throw is a **HIT** when the plane touches the ground
   inside the zone, i.e. `error_m = |x_landing - centre_x| / 100` is at most
   `half-width / 100` metres. Otherwise it is a **MISS**. Leaving the frame
-  before touching the ground is also a MISS (shown as `LEFT THE FRAME`).
+  before touching the ground is also a MISS (shown as `No landing`).
 
 ## 3. Controls
 
@@ -52,21 +73,21 @@ pinch      = dist(p4, p8) / palm         # dimensionless grip closure
 norm point = (p - p0) / palm             # for every control point
 ```
 
+- Swing coordinates use the wrist position and palm scale frozen at grip, so moving the entire hand counts as movement.
 - **Grip** = pinch closed: `pinch < PINCH_CLOSED (0.30)` for 3 consecutive
   frames → the plane is drawn in the hand (`HOLD`).
 - **Wind-up** = while gripping, pulling the hand **back/down** by at least
   `WINDUP_MIN_BACK (0.25)` palm units → `WINDUP`, a predicted trajectory arc
   appears.
-- **Release** = while in `WINDUP`, opening the fingers (`pinch > PINCH_OPEN`,
-  0.45) while the hand moves **forward/up** with speed ≥
+- **Release** = while in `WINDUP`, opening the fingers (above the higher of 0.45 and median grip + 0.28) while the hand moves **forward/up** with speed ≥
   `RELEASE_MIN_SPEED (0.8)` palm units/s → one release event.
 - **Angle** = swing direction: `aim_angle_deg = atan2(-vy, vx)` clamped to
   `[5, 60]` degrees above horizontal.
 - **Power** = hand speed at release, mapped linearly from
   `RELEASE_MIN_SPEED..RELEASE_MAX_SPEED` to `0..1`; it selects the launch speed
   `v0 = lerp(600, 1500, power)` px/s.
-- Velocity is the average of index-tip (`p8`) samples over the last
-  `VELOCITY_WINDOW (0.10)` seconds — never a single-frame delta.
+- Velocity is the least-squares slope of index-tip positions over 0.10 s,
+  retaining at least three samples for low frame rates.
 - Opening the fingers too slowly shows `TOO SLOW`, cancels the wind-up and
   leaves the plane in the hand.
 - Losing the hand for more than `WINDUP_TIMEOUT (0.30)` s during `WINDUP`
@@ -115,7 +136,7 @@ python main.py
 ```
 
 Requirements: Python 3.12, `numpy<2`, `mediapipe==0.10.21`,
-`opencv-python==4.10.0.84`, and a webcam. No network access is used at
+`opencv-contrib-python==4.11.0.86`, and a webcam. No network access is used at
 runtime; the standard MediaPipe hand model shipped inside the package is the
 only model used.
 
@@ -123,6 +144,7 @@ Flags:
 
 | Flag | Meaning |
 | --- | --- |
+| `--demo` | keyboard only, A/D power, W/S angle, SPACE throw or advance, fixed winds |
 | `--camera N` | webcam index (default `0`) |
 | `--video PATH` | use a video file instead of the webcam (looped) |
 | `--no-fx` | disable decorative sine effects (gameplay identical) |
@@ -164,7 +186,7 @@ what happens when it is increased. The most important ones:
 | `LIFT_UNIT_SCALE` | 0.0015 | unit scale mapping `Cl` to pixel units | more lift, longer flights |
 | `WIND_RANGE_PX_S2` | 80 | random wind range ±px/s² per throw | stronger wind to compensate for |
 | `V0_MIN_PX_S` / `V0_MAX_PX_S` | 600 / 1500 | launch speed at power 0 / 1 | longer throws across the board |
-| `PHYSICS_SUBSTEPS` | 3 | Euler substeps per frame | more accurate, slightly more CPU |
+| `PHYSICS_SUBSTEPS` | 3 | Euler substeps per fixed 1/60 s tick | more accurate, slightly more CPU |
 | `SCALE_PX_PER_M` | 100 | HUD conversion 100 px = 1 m | every distance reads smaller |
 | `THROWS_PER_GAME` | 3 | throws before FINAL | longer game |
 
@@ -178,8 +200,7 @@ what happens when it is increased. The most important ones:
   normalisation removes the distance scale, but detection confidence and
   landmark jitter still vary with lighting, background and camera placement.
 - **No Cyrillic in the HUD.** `cv2.putText` uses Hershey fonts that cannot
-  render Cyrillic glyphs; all UI text is English ASCII, stored in
-  `config.UI_STRINGS`.
+  render Cyrillic glyphs; all UI text is English ASCII.
 - **Fast swings can briefly lose tracking.** MediaPipe may drop the hand for a
   few frames during a fast swing; `WINDUP_TIMEOUT` covers short dropouts.
 - **Pip needs a virtualenv on Fedora** (PEP 668); the project ships with a
@@ -188,7 +209,7 @@ what happens when it is increased. The most important ones:
   `xcb` platform plugin. On a Wayland session `main.py` detects the missing
   Wayland plugin and falls back to `QT_QPA_PLATFORM=xcb` (XWayland).
 
-## 7. What tasks were given to the LLM and how the result was verified
+## 7. Original development log (before the interface and gameplay update)
 
 **Tasks given to the LLM.**
 

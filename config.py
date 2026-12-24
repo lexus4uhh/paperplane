@@ -81,7 +81,7 @@ WIND_RANGE_PX_S2 = 80.0         # Wind acceleration is uniform in [-WIND_RANGE, 
                                 # (larger -> stronger random head/tail wind the player must compensate).
 V0_MIN_PX_S = 600.0             # Launch speed at power 0.0 (larger -> even weak throws fly further).
 V0_MAX_PX_S = 1500.0            # Launch speed at power 1.0 (larger -> full-power throws fly much further).
-PHYSICS_SUBSTEPS = 3            # Euler substeps per frame (larger -> more accurate, slightly more CPU).
+PHYSICS_SUBSTEPS = 3            # Euler substeps per fixed tick (larger -> more accurate, slightly more CPU).
 MAX_FLIGHT_TIME = 6.0           # Safety cap on one flight in seconds (larger -> tolerates extreme flights).
 PREVIEW_DT = 1.0 / 60.0         # Integration step used by the predicted-arc helper (seconds).
 TRAIL_MAX_POINTS = 90           # Maximum number of points kept in the plane's flight trail.
@@ -144,8 +144,8 @@ COLOR_HAND_POINT = (230, 230, 230)  # Hand landmark dots.
 COLOR_PINCH_LINE = (90, 230, 130)   # Pinch line while gripping.
 COLOR_PINCH_OPEN = (80, 80, 255)    # Pinch line while open.
 COLOR_PANEL = (20, 20, 20)          # Overlay panel fill.
-COLOR_FX_STREAK = (125, 130, 135)   # Wind streak colour.
-COLOR_FX_CLOUD = (105, 110, 115)    # Cloud colour.
+COLOR_FX_STREAK = (193, 186, 183)   # Wind streak colour.
+COLOR_FX_CLOUD = (183, 166, 160)    # Cloud colour.
 COLOR_BAR_BG = (60, 60, 60)         # Bar background.
 
 FONT_SCALE_TITLE = 1.5              # Title font scale in render.
