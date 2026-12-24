@@ -11,8 +11,8 @@ sine waves evaluated on small numpy arrays.
 
 from __future__ import annotations
 
-import numpy as np
 import cv2
+import numpy as np
 
 import config as cfg
 

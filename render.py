@@ -7,7 +7,6 @@ because ``cv2.putText`` cannot render Cyrillic glyphs.
 from __future__ import annotations
 
 import math
-from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -15,10 +14,10 @@ import numpy as np
 import config as cfg
 import physics
 from control import ControlState
-from game import Game, GameState, ThrowResult
+from game import Game, GameState
 from hand_tracker import HAND_CONNECTIONS, Hand
 
-Point = Tuple[int, int]
+Point = tuple[int, int]
 
 
 # ==========================================================================
@@ -29,7 +28,7 @@ def fit_to_canvas(frame: np.ndarray, width: int = cfg.FRAME_WIDTH,
     """Letterbox a raw camera/video frame into the fixed game canvas size."""
     h, w = frame.shape[:2]
     scale = min(width / float(w), height / float(h))
-    new_w, new_h = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
+    new_w, new_h = max(1, round(w * scale)), max(1, round(h * scale))
     resized = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
     canvas = np.zeros((height, width, 3), dtype=np.uint8)
     off_x = (width - new_w) // 2
@@ -46,7 +45,7 @@ def text(frame: np.ndarray, message: str, org: Point, scale: float, color,
 
 
 def text_size(message: str, scale: float,
-              thickness: int = cfg.THICKNESS_TEXT) -> Tuple[int, int]:
+              thickness: int = cfg.THICKNESS_TEXT) -> tuple[int, int]:
     """Return (width, height) of a text string in pixels."""
     (w, h), _ = cv2.getTextSize(message, cv2.FONT_HERSHEY_SIMPLEX, scale, thickness)
     return w, h
@@ -87,7 +86,7 @@ def bar(frame: np.ndarray, x: int, y: int, w: int, h: int, frac: float, color) -
 # ==========================================================================
 # Background and static scene
 # ==========================================================================
-def _background(camera_frame: Optional[np.ndarray]) -> np.ndarray:
+def _background(camera_frame: np.ndarray | None) -> np.ndarray:
     """Return the canvas: a dimmed camera feed if available, else a flat fill."""
     if camera_frame is None:
         return np.full((cfg.FRAME_HEIGHT, cfg.FRAME_WIDTH, 3), cfg.COLOR_BG, dtype=np.uint8)
@@ -198,7 +197,7 @@ def draw_plane(frame: np.ndarray, cx: float, cy: float, angle_deg: float,
              (40, 40, 40), 1, cv2.LINE_AA)
 
 
-def _draw_trail(frame: np.ndarray, trail: List[Tuple[float, float]]) -> None:
+def _draw_trail(frame: np.ndarray, trail: list[tuple[float, float]]) -> None:
     """Draw the flight trail polyline."""
     if len(trail) < 2:
         return
@@ -479,7 +478,7 @@ def _overlay_paused(frame: np.ndarray) -> None:
 # ==========================================================================
 # Public entry point
 # ==========================================================================
-def draw_frame(game: Game, camera_frame: Optional[np.ndarray], hand: Optional[Hand],
+def draw_frame(game: Game, camera_frame: np.ndarray | None, hand: Hand | None,
                fx=None, pulse_value: float = 0.5) -> np.ndarray:
     """Render one complete frame (scene, hand, plane, HUD and overlays).
 

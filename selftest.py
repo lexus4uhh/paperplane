@@ -18,15 +18,14 @@ from __future__ import annotations
 
 import math
 import random
-from typing import List, Optional, Tuple
 
 import numpy as np
 
 import config as cfg
 import physics
 from control import ControlState, ReleaseEvent, ThrowController
-from hand_tracker import Hand
 from game import Game, GameState
+from hand_tracker import Hand
 
 # Synthetic frame rate and timing.
 TEST_FPS = 30.0
@@ -59,7 +58,7 @@ def make_hand(tip_x: float, tip_y: float, pinch: float) -> Hand:
     return Hand.from_normalized(points, palm_px=100.0, wrist_px=(640.0, 360.0))
 
 
-def swing_step_for(power: float, angle_deg: float) -> Tuple[float, float]:
+def swing_step_for(power: float, angle_deg: float) -> tuple[float, float]:
     """Return the per-frame index-tip step producing the requested release.
 
     Speed maps linearly to power via ``speed_to_power``; the direction is the
@@ -76,14 +75,14 @@ def swing_step_for(power: float, angle_deg: float) -> Tuple[float, float]:
 def build_sequence(power: float, angle_deg: float,
                    swing_closed_frames: int = SWING_CLOSED_FRAMES,
                    lost_frames: int = 0,
-                   windup_frames: int = WINDUP_FRAMES) -> List[Optional[Hand]]:
+                   windup_frames: int = WINDUP_FRAMES) -> list[Hand | None]:
     """Build a full synthetic sequence: grip, wind-up, [loss], swing, release.
 
     The forward/up swing starts with fingers still closed for
     ``swing_closed_frames`` frames so the velocity window is filled with pure
     swing samples before the pinch opens on the following frame.
     """
-    frames: List[Optional[Hand]] = []
+    frames: list[Hand | None] = []
     x, y = 0.0, 0.0
     for _ in range(GRIP_FRAMES_SYNTH):
         frames.append(make_hand(x, y, PINCH_CLOSED_VALUE))
@@ -104,14 +103,14 @@ def build_sequence(power: float, angle_deg: float,
     return frames
 
 
-def feed_controller(frames: List[Optional[Hand]],
-                    controller: Optional[ThrowController] = None
-                    ) -> Tuple[ThrowController, Optional[ReleaseEvent], List[ControlState]]:
+def feed_controller(frames: list[Hand | None],
+                    controller: ThrowController | None = None
+                    ) -> tuple[ThrowController, ReleaseEvent | None, list[ControlState]]:
     """Feed frames into a controller at TEST_FPS; return it, the first event and states."""
     ctrl = controller if controller is not None else ThrowController()
     now = 0.0
-    event: Optional[ReleaseEvent] = None
-    states: List[ControlState] = []
+    event: ReleaseEvent | None = None
+    states: list[ControlState] = []
     for hand in frames:
         got = ctrl.update(hand, now)
         if got is not None and event is None:
@@ -170,7 +169,7 @@ def case_c_slow() -> bool:
     print("\n" + s["selftest_case_c"])
     game = Game(rng=random.Random(12345))
     game.begin()
-    frames: List[Optional[Hand]] = []
+    frames: list[Hand | None] = []
     x, y = 0.0, 0.0
     for _ in range(GRIP_FRAMES_SYNTH):
         frames.append(make_hand(x, y, PINCH_CLOSED_VALUE))
@@ -217,9 +216,9 @@ def case_d_hand_loss() -> bool:
     print("\n" + s["selftest_case_d"])
     frames = build_sequence(power=0.25, angle_deg=35.0, lost_frames=LOST_FRAMES)
     ctrl = ThrowController()
-    event: Optional[ReleaseEvent] = None
-    state_while_lost: Optional[ControlState] = None
-    state_on_return: Optional[ControlState] = None
+    event: ReleaseEvent | None = None
+    state_while_lost: ControlState | None = None
+    state_on_return: ControlState | None = None
     progress_on_return = 0.0
     last_lost_index = GRIP_FRAMES_SYNTH + WINDUP_FRAMES + LOST_FRAMES - 1
     now = 0.0

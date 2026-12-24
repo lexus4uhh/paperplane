@@ -31,7 +31,6 @@ import math
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
-from typing import Deque, Optional, Tuple
 
 import config as cfg
 from hand_tracker import Hand
@@ -86,24 +85,24 @@ class ThrowController:
         self.hand_present = False
         self.pinch = 1.0                     # last measured pinch (palm units)
         self.pinch_closed_frames = 0         # consecutive frames with pinch < PINCH_CLOSED
-        self.samples: Deque[Tuple[float, float, float]] = deque()  # (t, tip_x, tip_y)
-        self.velocity: Tuple[float, float] = (0.0, 0.0)            # palm units / s
+        self.samples: deque[tuple[float, float, float]] = deque()  # (t, tip_x, tip_y)
+        self.velocity: tuple[float, float] = (0.0, 0.0)            # palm units / s
         self.velocity_speed = 0.0
-        self.hold_anchor: Tuple[float, float] = (0.0, 0.0)         # grip anchor (normalised)
+        self.hold_anchor: tuple[float, float] = (0.0, 0.0)         # grip anchor (normalised)
         self.windup_progress = 0.0           # furthest back/down travel from the anchor
-        self.windup_lost_since: Optional[float] = None
+        self.windup_lost_since: float | None = None
         self.cooldown_start = 0.0
         self.preview_power = 0.0
         self.preview_angle_deg = cfg.DEFAULT_AIM_ANGLE_DEG
-        self.last_release: Optional[ReleaseEvent] = None
-        self.message: Optional[str] = None
+        self.last_release: ReleaseEvent | None = None
+        self.message: str | None = None
         self.message_until = -1.0
         self._now = 0.0
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
-    def update(self, hand: Optional[Hand], now: float) -> Optional[ReleaseEvent]:
+    def update(self, hand: Hand | None, now: float) -> ReleaseEvent | None:
         """Advance the state machine by one frame.
 
         ``hand`` is the smoothed normalised hand or None when no hand was
@@ -140,7 +139,7 @@ class ThrowController:
             return self._update_windup(now, tip_x, tip_y)
         return None
 
-    def active_message(self, now: float) -> Optional[str]:
+    def active_message(self, now: float) -> str | None:
         """Return the transient message (e.g. TOO SLOW) if it is still visible."""
         if self.message is not None and now <= self.message_until:
             return self.message
@@ -203,7 +202,7 @@ class ThrowController:
             self.state = ControlState.WINDUP
             self.windup_lost_since = None
 
-    def _update_windup(self, now: float, tip_x: float, tip_y: float) -> Optional[ReleaseEvent]:
+    def _update_windup(self, now: float, tip_x: float, tip_y: float) -> ReleaseEvent | None:
         """WINDUP: emit a release, cancel with TOO SLOW, or keep tracking."""
         progress = self._back_down_progress(tip_x, tip_y)
         self.windup_progress = max(self.windup_progress, progress)

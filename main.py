@@ -14,7 +14,6 @@ import argparse
 import os
 import sys
 import time
-from typing import Optional, Tuple
 
 import cv2
 
@@ -41,7 +40,7 @@ def ensure_qt_platform_available() -> None:
         os.environ["QT_QPA_PLATFORM"] = "xcb"
 
 
-def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
+def parse_args(argv: list | None = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
         description="Paper Plane: throw a paper plane with hand gestures (MediaPipe Hands).")
@@ -56,7 +55,7 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def open_capture(args: argparse.Namespace) -> Tuple[Optional[cv2.VideoCapture], bool]:
+def open_capture(args: argparse.Namespace) -> tuple[cv2.VideoCapture | None, bool]:
     """Open the webcam or video source.  Returns (capture, is_video_file)."""
     if args.video:
         cap = cv2.VideoCapture(args.video)
@@ -93,7 +92,7 @@ class App:
         self.last_time = now
         return max(cfg.MIN_FRAME_DT, min(cfg.MAX_FRAME_DT, dt))
 
-    def _read_frame(self) -> Optional[object]:
+    def _read_frame(self) -> object | None:
         """Read one frame; mirror it for the selfie view, loop video files, tolerate failures."""
         ok, frame = self.cap.read()
         if not ok and self.is_video and cfg.VIDEO_LOOP:
@@ -159,7 +158,7 @@ class App:
         cv2.destroyAllWindows()
 
 
-def main(argv: Optional[list] = None) -> int:
+def main(argv: list | None = None) -> int:
     """Program entry point."""
     args = parse_args(argv)
     if args.selftest:

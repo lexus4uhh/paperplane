@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
 
 import config as cfg
 
@@ -71,7 +70,7 @@ def is_hit(x_landing: float) -> bool:
     return landing_error_m(x_landing) <= landing_zone_half_width() / cfg.SCALE_PX_PER_M
 
 
-def _acceleration(vx: float, vy: float, wind_x: float) -> Tuple[float, float]:
+def _acceleration(vx: float, vy: float, wind_x: float) -> tuple[float, float]:
     """Return (ax, ay) acceleration in px/s^2 for the current velocity and wind."""
     speed = math.hypot(vx, vy)
     # Quadratic drag: -k * |v| * v  (opposes motion).
@@ -87,7 +86,7 @@ def _acceleration(vx: float, vy: float, wind_x: float) -> Tuple[float, float]:
     return ax, ay
 
 
-def _euler_substep(state: List[float], dt: float, wind_x: float) -> None:
+def _euler_substep(state: list[float], dt: float, wind_x: float) -> None:
     """Advance [x, y, vx, vy] in place by one explicit Euler substep."""
     x, y, vx, vy = state
     ax, ay = _acceleration(vx, vy, wind_x)
@@ -118,11 +117,11 @@ class Plane:
     wind_x: float = 0.0
     elapsed: float = 0.0
     outcome: str = OUTCOME_FLYING
-    trail: List[Tuple[float, float]] = field(default_factory=list)
+    trail: list[tuple[float, float]] = field(default_factory=list)
 
     @classmethod
     def launched(cls, power: float, aim_angle_deg: float, wind_x: float,
-                 x: Optional[float] = None, y: Optional[float] = None) -> "Plane":
+                 x: float | None = None, y: float | None = None) -> Plane:
         """Create a plane launched with the given power, angle and wind."""
         v0 = power_to_v0(power)
         angle_rad = math.radians(aim_angle_deg)
@@ -132,7 +131,7 @@ class Plane:
         sy = launch_y() if y is None else y
         return cls(x=sx, y=sy, vx=vx, vy=vy, wind_x=wind_x, trail=[(sx, sy)])
 
-    def clone(self) -> "Plane":
+    def clone(self) -> Plane:
         """Return an independent copy of the plane (used for previews)."""
         return Plane(self.x, self.y, self.vx, self.vy, self.wind_x,
                      self.elapsed, self.outcome, list(self.trail))
@@ -151,7 +150,7 @@ class Plane:
         """Direction of travel above the horizontal in degrees (for drawing)."""
         return math.degrees(math.atan2(-self.vy, self.vx))
 
-    def step(self, dt: float, wind_x: Optional[float] = None) -> str:
+    def step(self, dt: float, wind_x: float | None = None) -> str:
         """Advance the flight by dt seconds, integrating in substeps.
 
         Returns the outcome tag: 'flying', 'ground', 'out' or 'timeout'.
@@ -181,7 +180,7 @@ class Plane:
 
 
 def simulate_flight(power: float, aim_angle_deg: float, wind_x: float,
-                    max_time: Optional[float] = None) -> Plane:
+                    max_time: float | None = None) -> Plane:
     """Run a full standalone flight with the same physics and return the plane.
 
     Used by the predicted-arc helper and by the self-test.  Integration stops
@@ -196,7 +195,7 @@ def simulate_flight(power: float, aim_angle_deg: float, wind_x: float,
 
 
 def predicted_arc(power: float, aim_angle_deg: float, wind_x: float,
-                  max_time: Optional[float] = None) -> List[Tuple[float, float]]:
+                  max_time: float | None = None) -> list[tuple[float, float]]:
     """Return the polyline of the predicted trajectory for the WINDUP preview."""
     limit = cfg.MAX_FLIGHT_TIME if max_time is None else max_time
     plane = simulate_flight(power, aim_angle_deg, wind_x, max_time=limit)

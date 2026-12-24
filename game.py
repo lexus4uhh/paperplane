@@ -18,7 +18,6 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Optional
 
 import config as cfg
 import physics
@@ -54,13 +53,13 @@ class ThrowResult:
 class Game:
     """Owns the controller, the plane, the score and the state machine."""
 
-    def __init__(self, rng: Optional[random.Random] = None) -> None:
+    def __init__(self, rng: random.Random | None = None) -> None:
         self.rng = rng if rng is not None else random.Random()
         self.controller = ThrowController()
         self.clock = 0.0
         self.paused = False
         self.fx_enabled = True
-        self.hand: Optional[Hand] = None      # last observed hand, for drawing only
+        self.hand: Hand | None = None         # last observed hand, for drawing only
         self.hand_present = False             # whether a hand was seen this frame
         self.reset_to_intro()
 
@@ -70,12 +69,12 @@ class Game:
     def reset_to_intro(self) -> None:
         """Reset everything and show the INTRO screen."""
         self.state = GameState.INTRO
-        self.throws: List[ThrowResult] = []
+        self.throws: list[ThrowResult] = []
         self.current_wind = 0.0
-        self.plane: Optional[physics.Plane] = None
-        self.last_throw: Optional[ThrowResult] = None
+        self.plane: physics.Plane | None = None
+        self.last_throw: ThrowResult | None = None
         self.result_timer = 0.0
-        self.release_pending: Optional[ReleaseEvent] = None
+        self.release_pending: ReleaseEvent | None = None
         self.hand = None
         self.hand_present = False
         self.controller.reset()
@@ -101,7 +100,7 @@ class Game:
     # ------------------------------------------------------------------
     # Main tick
     # ------------------------------------------------------------------
-    def update(self, hand: Optional[Hand], dt: float) -> None:
+    def update(self, hand: Hand | None, dt: float) -> None:
         """Advance the game by dt seconds using the current hand observation."""
         if self.paused:
             return
@@ -118,13 +117,13 @@ class Game:
             self._update_result(hand, dt)
         # FINAL waits for R; no per-frame simulation needed.
 
-    def _update_intro(self, hand: Optional[Hand]) -> None:
+    def _update_intro(self, hand: Hand | None) -> None:
         """INTRO: a grip starts the game, otherwise wait for SPACE."""
         self.controller.update(hand, self.clock)
         if self.controller.state == ControlState.HOLD:
             self._start_round()
 
-    def _update_play(self, hand: Optional[Hand]) -> None:
+    def _update_play(self, hand: Hand | None) -> None:
         """PLAY: run the controller; a release event launches the plane."""
         event = self.controller.update(hand, self.clock)
         if event is not None:
@@ -136,7 +135,7 @@ class Game:
         self.release_pending = event
         self.state = GameState.FLY
 
-    def _update_fly(self, hand: Optional[Hand], dt: float) -> None:
+    def _update_fly(self, hand: Hand | None, dt: float) -> None:
         """FLY: physics continues without hand input; land or exit ends it."""
         # The hand is deliberately not fed to the controller during the flight:
         # the flight must continue even if the hand is lost (rule 7).
@@ -172,7 +171,7 @@ class Game:
         self.result_timer = 0.0
         self.state = GameState.RESULT
 
-    def _update_result(self, hand: Optional[Hand], dt: float) -> None:
+    def _update_result(self, hand: Hand | None, dt: float) -> None:
         """RESULT: wait for a re-grip (next throw), SPACE on the last, or the timer."""
         self.result_timer += dt
         last_round = len(self.throws) >= cfg.THROWS_PER_GAME
@@ -212,7 +211,7 @@ class Game:
         return sum(t.error_m for t in self.throws) / len(self.throws)
 
     @property
-    def best_throw(self) -> Optional[ThrowResult]:
+    def best_throw(self) -> ThrowResult | None:
         """Throw with the smallest error (ties resolved to the earliest)."""
         if not self.throws:
             return None

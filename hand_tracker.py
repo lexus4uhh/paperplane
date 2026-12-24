@@ -16,7 +16,6 @@ Normalised landmarks are smoothed with an exponential moving average
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
 
 import cv2
 import numpy as np
@@ -47,7 +46,7 @@ class Hand:
 
     points: np.ndarray
     palm_px: float
-    wrist_px: Tuple[float, float]
+    wrist_px: tuple[float, float]
 
     @property
     def raw_px(self) -> np.ndarray:
@@ -68,7 +67,7 @@ class Hand:
 
     @classmethod
     def from_normalized(cls, points: np.ndarray, palm_px: float = 100.0,
-                        wrist_px: Tuple[float, float] = (0.0, 0.0)) -> "Hand":
+                        wrist_px: tuple[float, float] = (0.0, 0.0)) -> Hand:
         """Build a hand from already-normalised points (used by the self-test)."""
         return cls(points=np.asarray(points, dtype=float).reshape(21, 2),
                    palm_px=float(palm_px),
@@ -80,7 +79,7 @@ class HandTracker:
 
     def __init__(self) -> None:
         self._hands = None
-        self._ema_norm: Optional[np.ndarray] = None
+        self._ema_norm: np.ndarray | None = None
         self._ema_palm = 0.0
         self._ema_wrist = np.zeros(2, dtype=float)
         self._init_mediapipe()
@@ -109,7 +108,7 @@ class HandTracker:
         self._ema_palm = 0.0
         self._ema_wrist = np.zeros(2, dtype=float)
 
-    def track(self, frame_bgr: np.ndarray) -> Optional[Hand]:
+    def track(self, frame_bgr: np.ndarray) -> Hand | None:
         """Detect one hand in a BGR frame and return it, or None if absent.
 
         Applies palm normalisation, rejects tiny hands (``MIN_PALM_PX``) and
