@@ -128,6 +128,12 @@ Flags:
 | `--no-fx` | disable decorative sine effects (gameplay identical) |
 | `--selftest` | run the synthetic, camera-less self-test and exit 0 on success |
 
+The webcam preview is **mirrored horizontally** (selfie view, `MIRROR_CAMERA = True`
+in `config.py`) so that moving your hand to the right on screen matches moving
+it to the right in real life; the flip is applied before hand tracking, so the
+skeleton overlay and the release direction (`vx > 0` = forward) stay aligned
+with what you see. `--video` files are never mirrored.
+
 `--selftest` does not open a camera or a window. It feeds synthetic landmark
 sequences through the real `ThrowController` and real physics and covers:
 (a) a perfect throw → HIT, (b) an off-angle throw → MISS, (c) a slow release →

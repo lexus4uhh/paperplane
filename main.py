@@ -94,7 +94,7 @@ class App:
         return max(cfg.MIN_FRAME_DT, min(cfg.MAX_FRAME_DT, dt))
 
     def _read_frame(self) -> Optional[object]:
-        """Read one frame; loop video files, tolerate transient camera failures."""
+        """Read one frame; mirror it for the selfie view, loop video files, tolerate failures."""
         ok, frame = self.cap.read()
         if not ok and self.is_video and cfg.VIDEO_LOOP:
             self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
@@ -103,6 +103,11 @@ class App:
             self.read_failures += 1
             return None
         self.read_failures = 0
+        if cfg.MIRROR_CAMERA and not self.is_video:
+            # Horizontal flip so the webcam preview reads like a mirror; applied
+            # before letterboxing and tracking so the hand skeleton matches the
+            # image.  Video files keep their real orientation.
+            frame = cv2.flip(frame, 1)
         return frame
 
     def run(self) -> int:

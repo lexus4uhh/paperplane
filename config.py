@@ -13,6 +13,9 @@ FRAME_HEIGHT = 720          # Canvas height in pixels.
 SCALE_PX_PER_M = 100.0      # HUD/score conversion: 100 px = 1 m (larger -> every distance reads smaller).
 WINDOW_NAME = "Paper Plane - MediaPipe Hand Throw"
 CAMERA_INDEX = 0            # Default webcam index passed to cv2.VideoCapture.
+MIRROR_CAMERA = True        # Mirror the webcam frame horizontally (selfie view, like a mirror):
+                            # screen motion then matches the player's real motion. True = mirrored,
+                            # False = raw camera orientation.  --video files are never mirrored.
 PREFERRED_FPS = 30.0        # Frame rate requested from the camera; also the synthetic selftest rate.
 MIN_FRAME_DT = 1.0 / 120.0  # Lower clamp for a real frame delta in seconds (avoids huge velocities on hitches).
 MAX_FRAME_DT = 1.0 / 15.0   # Upper clamp for a real frame delta in seconds (tabs/pauses do not jump the sim).
