@@ -1,13 +1,4 @@
-"""Optional procedural decorative effects driven by sums of sines.
-
-Everything here is vectorised with numpy and drawn with plain ``cv2`` calls:
-wind streaks drifting across the sky, slowly moving cloud blobs and a pulsing
-power-bar factor.  The module is purely cosmetic - the game logic never reads
-from it - and can be disabled with ``--no-fx`` or the ``F`` key.
-
-No bitmap images, no font generation and no whole-frame FFT: only sums of
-sine waves evaluated on small numpy arrays.
-"""
+"""Procedural visual effects."""
 
 from __future__ import annotations
 
@@ -64,7 +55,7 @@ class Fx:
 
         cloud_speed = cfg.FX_CLOUD_SPEED + cfg.FX_CLOUD_WIND_GAIN * wind_x
         self._cloud_x += cloud_speed * dt
-        self._cloud_x = np.mod(self._cloud_x, cfg.FRAME_WIDTH + 160.0) - 80.0
+        self._cloud_x = np.mod(self._cloud_x + 80.0, cfg.FRAME_WIDTH + 160.0) - 80.0
 
     # ------------------------------------------------------------------
     def draw(self, frame: np.ndarray, wind_x: float) -> None:

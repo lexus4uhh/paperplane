@@ -1,19 +1,4 @@
-"""2D side-view flight physics for the paper plane.
-
-Physics model (Euler integration with ``PHYSICS_SUBSTEPS`` substeps per frame):
-
-    a = (0, g) - k*|v|*v + Cl_eff*|v|^2 * perp_up(v) + (wind_x, 0)
-
-* gravity  : ``(0, GRAVITY_PX_S2)``, +y points down in image coordinates.
-* drag     : ``-k*|v|*v`` (quadratic drag opposing velocity).
-* lift     : ``Cl*|v|^2*perp_unit(v)`` where ``perp_unit(v) = (vy, -vx)/|v|``
-             (perpendicular to the velocity, pointing up for a rightward
-             flight).  ``LIFT_UNIT_SCALE`` maps the dimensionless ``Cl`` to
-             pixel units; see config.py for why it exists.
-* wind     : constant horizontal acceleration ``(wind_x, 0)`` px/s^2.
-
-All distances are pixels; ``SCALE_PX_PER_M`` converts to metres for the HUD.
-"""
+"""Two-dimensional flight physics."""
 
 from __future__ import annotations
 
@@ -77,9 +62,7 @@ def _acceleration(vx: float, vy: float, wind_x: float) -> tuple[float, float]:
     ax = -cfg.DRAG_K * speed * vx + wind_x
     ay = cfg.GRAVITY_PX_S2 - cfg.DRAG_K * speed * vy
     if speed > 1e-9:
-        # Unit vector perpendicular to velocity, pointing "up" for rightward flight:
-        # perp_unit = (vy, -vx) / |v|.  Multiplying by Cl_eff*|v|^2 gives
-        # lift = Cl_eff*|v| * (vy, -vx).
+        # Lift is perpendicular to velocity.
         lift_coeff = cfg.LIFT_CL * cfg.LIFT_UNIT_SCALE * speed
         ax += lift_coeff * vy
         ay -= lift_coeff * vx
@@ -119,6 +102,8 @@ class Plane:
     outcome: str = OUTCOME_FLYING
     trail: list[tuple[float, float]] = field(default_factory=list)
 
+    remainder: float = 0.0
+
     @classmethod
     def launched(cls, power: float, aim_angle_deg: float, wind_x: float,
                  x: float | None = None, y: float | None = None) -> Plane:
@@ -134,7 +119,7 @@ class Plane:
     def clone(self) -> Plane:
         """Return an independent copy of the plane (used for previews)."""
         return Plane(self.x, self.y, self.vx, self.vy, self.wind_x,
-                     self.elapsed, self.outcome, list(self.trail))
+                     self.elapsed, self.outcome, list(self.trail), self.remainder)
 
     @property
     def flying(self) -> bool:
@@ -151,16 +136,20 @@ class Plane:
         return math.degrees(math.atan2(-self.vy, self.vx))
 
     def step(self, dt: float, wind_x: float | None = None) -> str:
-        """Advance the flight by dt seconds, integrating in substeps.
-
-        Returns the outcome tag: 'flying', 'ground', 'out' or 'timeout'.
-        The plane stops moving once its flight has ended.
-        """
+        """Advance the flight by dt seconds, integrating in substeps."""
         if not self.flying:
             return self.outcome
         wind = self.wind_x if wind_x is None else wind_x
         self.wind_x = wind
-        sub_dt = dt / cfg.PHYSICS_SUBSTEPS
+        # Keep the numerical step identical for prediction and live playback.
+        self.remainder += max(0.0, dt)
+        while self.flying and self.remainder + 1e-12 >= cfg.PREVIEW_DT:
+            self.remainder -= cfg.PREVIEW_DT
+            self._tick(wind)
+        return self.outcome
+
+    def _tick(self, wind: float) -> None:
+        sub_dt = cfg.PREVIEW_DT / cfg.PHYSICS_SUBSTEPS
         state = [self.x, self.y, self.vx, self.vy]
         for _ in range(cfg.PHYSICS_SUBSTEPS):
             _euler_substep(state, sub_dt, wind)
@@ -176,16 +165,11 @@ class Plane:
         self.trail.append((self.x, self.y))
         if len(self.trail) > cfg.TRAIL_MAX_POINTS:
             del self.trail[0]
-        return self.outcome
 
 
 def simulate_flight(power: float, aim_angle_deg: float, wind_x: float,
                     max_time: float | None = None) -> Plane:
-    """Run a full standalone flight with the same physics and return the plane.
-
-    Used by the predicted-arc helper and by the self-test.  Integration stops
-    when the plane lands, leaves the frame, times out or reaches ``max_time``.
-    """
+    """Run a full standalone flight with the same physics and return the plane."""
     plane = Plane.launched(power, aim_angle_deg, wind_x)
     limit = cfg.MAX_FLIGHT_TIME if max_time is None else max_time
     dt = cfg.PREVIEW_DT
@@ -198,8 +182,12 @@ def predicted_arc(power: float, aim_angle_deg: float, wind_x: float,
                   max_time: float | None = None) -> list[tuple[float, float]]:
     """Return the polyline of the predicted trajectory for the WINDUP preview."""
     limit = cfg.MAX_FLIGHT_TIME if max_time is None else max_time
-    plane = simulate_flight(power, aim_angle_deg, wind_x, max_time=limit)
-    return list(plane.trail)
+    plane = Plane.launched(power, aim_angle_deg, wind_x)
+    arc = [(plane.x, plane.y)]
+    while plane.flying and plane.elapsed < limit:
+        plane.step(cfg.PREVIEW_DT)
+        arc.append((plane.x, plane.y))
+    return arc
 
 
 def make_wind(rng) -> float:

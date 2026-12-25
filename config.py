@@ -1,22 +1,15 @@
-"""Central configuration for the Paper Plane hand-throw game.
-
-Every tunable used by gameplay logic lives here with a comment explaining
-what it means and what happens when it is increased.  All user-facing text
-is English and strictly ASCII (OpenCV ``putText`` cannot render Cyrillic).
-"""
+"""Configuration for the game."""
 
 # ==========================================================================
 # Frame, timing and world scale
 # ==========================================================================
 FRAME_WIDTH = 1280          # Canvas width in pixels; the whole scene works in this frame.
 FRAME_HEIGHT = 720          # Canvas height in pixels.
-SCALE_PX_PER_M = 100.0      # HUD/score conversion: 100 px = 1 m (larger -> every distance reads smaller).
+SCALE_PX_PER_M = 100.0      # HUD/score conversion: 100 px = 1 m.
 WINDOW_NAME = "Paper Plane - MediaPipe Hand Throw"
 CAMERA_INDEX = 0            # Default webcam index passed to cv2.VideoCapture.
-MIRROR_CAMERA = True        # Mirror the webcam frame horizontally (selfie view, like a mirror):
-                            # screen motion then matches the player's real motion. True = mirrored,
-                            # False = raw camera orientation.  --video files are never mirrored.
-PREFERRED_FPS = 30.0        # Frame rate requested from the camera; also the synthetic selftest rate.
+MIRROR_CAMERA = True        # Mirror webcam frames.
+PREFERRED_FPS = 30.0        # Frame rate requested from the camera.
 MIN_FRAME_DT = 1.0 / 120.0  # Lower clamp for a real frame delta in seconds (avoids huge velocities on hitches).
 MAX_FRAME_DT = 1.0 / 15.0   # Upper clamp for a real frame delta in seconds (tabs/pauses do not jump the sim).
 MAX_READ_FAILURES = 30      # Consecutive camera read failures tolerated before aborting the loop.
@@ -25,43 +18,41 @@ VIDEO_LOOP = True           # With --video: restart the file from frame 0 when i
 # ==========================================================================
 # Scene layout (fractions of the frame; changing them moves scene objects)
 # ==========================================================================
-GROUND_Y_FRAC = 0.86        # Ground line height as a fraction of FRAME_HEIGHT (larger -> ground lower on screen).
-LAUNCH_X_FRAC = 0.26        # Horizontal launch position of the plane (larger -> plane starts closer to target).
-LAUNCH_Y_FRAC = 0.55        # Vertical launch position of the plane (larger -> plane starts lower, shorter flights).
-LANDING_ZONE_CENTER_FRAC = 0.75   # Landing zone centre as a fraction of FRAME_WIDTH (larger -> target further right).
-LANDING_ZONE_HALF_FRAC = 0.05     # Landing zone half-width as a fraction of FRAME_WIDTH (larger -> easier HIT).
+GROUND_Y_FRAC = 0.86        # Ground line height as a fraction of FRAME_HEIGHT.
+LAUNCH_X_FRAC = 0.26        # Horizontal launch position of the plane.
+LAUNCH_Y_FRAC = 0.55        # Vertical launch position of the plane.
+LANDING_ZONE_CENTER_FRAC = 0.75   # Landing zone centre as a fraction of FRAME_WIDTH.
+LANDING_ZONE_HALF_FRAC = 0.05     # Landing zone half-width as a fraction of FRAME_WIDTH.
 
 # ==========================================================================
 # Hand tracking and normalisation
 # ==========================================================================
 MAX_NUM_HANDS = 1               # Only one hand is tracked (the throwing hand).
-MIN_DETECTION_CONFIDENCE = 0.6  # MediaPipe palm detection threshold (larger -> fewer false detections, more dropouts).
-MIN_TRACKING_CONFIDENCE = 0.6   # MediaPipe landmark tracking threshold (larger -> steadier but easier to lose).
+MIN_DETECTION_CONFIDENCE = 0.6  # MediaPipe palm detection threshold.
+MIN_TRACKING_CONFIDENCE = 0.6   # MediaPipe landmark tracking threshold.
 MIN_PALM_PX = 12.0              # Hands smaller than this (pixels) are rejected so division by palm size is safe.
 
 # MediaPipe Hands landmark indices used by the controller.
 WRIST_IDX = 0                   # Wrist, normalisation origin.
 THUMB_TIP_IDX = 4               # Thumb tip, one side of the pinch.
 INDEX_TIP_IDX = 8               # Index tip, other side of the pinch; also the velocity sample point.
-PALM_END_IDX = 12               # Palm scale reference. NOTE: in MediaPipe index 12 is the middle
-                                # finger TIP (index 9 is the middle MCP); the specified formula
-                                # palm = dist(p0, p12) is used as-is.
+PALM_END_IDX = 12               # Middle fingertip; palm scale reference.
 
 # ==========================================================================
 # Throw controller (grip -> wind-up -> release), palm-normalised units
 # ==========================================================================
-PINCH_CLOSED = 0.30             # pinch < this counts as closed (larger -> easier to grip).
-PINCH_OPEN = 0.45               # pinch > this counts as open (larger -> must open fingers wider to release).
-GRIP_FRAMES = 3                 # Consecutive closed-pinch frames needed to grip (larger -> steadier grip, slower).
-RELEASE_MIN_SPEED = 0.8         # Minimum palm units/s for a valid release (larger -> must swing faster; slow = TOO SLOW).
-RELEASE_MAX_SPEED = 6.0         # Speed mapped to full power 1.0 (larger -> harder to reach full power).
-WINDUP_MIN_BACK = 0.25          # Back/down travel in palm units that enters WINDUP (larger -> longer wind-up).
+PINCH_CLOSED = 0.30             # pinch < this counts as closed.
+PINCH_OPEN = 0.45               # pinch > this counts as open.
+GRIP_FRAMES = 3                 # Consecutive closed-pinch frames needed to grip.
+RELEASE_MIN_SPEED = 0.8         # Minimum palm units/s for a valid release.
+RELEASE_MAX_SPEED = 6.0         # Speed mapped to full power 1.0.
+WINDUP_MIN_BACK = 0.25          # Back/down travel in palm units that enters WINDUP.
 WINDUP_TIMEOUT = 0.30           # Seconds a hand may be lost during WINDUP before the wind-up is cancelled.
 THROW_COOLDOWN = 0.50           # Seconds of ignored gesture input after a release.
-EMA_POS_ALPHA = 0.45            # EMA smoothing factor for landmarks, 0..1 (larger -> less lag, more jitter).
+EMA_POS_ALPHA = 0.45            # EMA smoothing factor for landmarks, 0..1.
 VELOCITY_WINDOW = 0.10          # Seconds of index-tip samples used for the release velocity estimate.
-MIN_ANGLE_DEG = 5.0             # Lower clamp of the aim angle (larger -> flatter minimum throw).
-MAX_ANGLE_DEG = 60.0            # Upper clamp of the aim angle (larger -> steeper maximum throw).
+MIN_ANGLE_DEG = 5.0             # Lower clamp of the aim angle.
+MAX_ANGLE_DEG = 60.0            # Upper clamp of the aim angle.
 DEFAULT_AIM_ANGLE_DEG = 35.0    # Preview angle while winding up before any forward/up motion is seen.
 WINDUP_PREVIEW_FULL = 0.75      # Back/down travel (palm units) that maps wind-up progress to preview power 1.0.
 MESSAGE_TIME = 1.0              # Seconds a transient controller message (e.g. TOO SLOW) stays on screen.
@@ -70,23 +61,19 @@ BACK_DOWN_DIR = (-0.7071067811865476, 0.7071067811865476)  # Unit vector "back/d
 # ==========================================================================
 # Flight physics (all values in pixels and seconds; 100 px = 1 m)
 # ==========================================================================
-GRAVITY_PX_S2 = 900.0           # Downward acceleration in px/s^2 (larger -> shorter, faster-falling throws).
-DRAG_K = 0.0012                 # Quadratic drag coefficient: a_drag = -k*|v|*v (larger -> throws die sooner).
+GRAVITY_PX_S2 = 900.0           # Downward acceleration in px/s^2.
+DRAG_K = 0.0012                 # Quadratic drag coefficient: a_drag = -k*|v|*v.
 LIFT_CL = 0.30                  # Dimensionless lift coefficient from the design brief: lift = Cl*|v|^2*perp_unit(v).
-LIFT_UNIT_SCALE = 0.0015        # Unit scale applied to Cl*|v|^2 in pixel units.  Effective lift coefficient is
-                                # LIFT_CL*LIFT_UNIT_SCALE = 0.00045 px^-1*s.  A raw Cl=0.30 at ~1000 px/s gives
-                                # ~300000 px/s^2 (~330 g), which loops the plane backwards instantly, so the raw
-                                # value is kept and scaled.  Larger -> more glide/float, longer flights.
-WIND_RANGE_PX_S2 = 80.0         # Wind acceleration is uniform in [-WIND_RANGE, +WIND_RANGE] px/s^2 per throw
-                                # (larger -> stronger random head/tail wind the player must compensate).
-V0_MIN_PX_S = 600.0             # Launch speed at power 0.0 (larger -> even weak throws fly further).
-V0_MAX_PX_S = 1500.0            # Launch speed at power 1.0 (larger -> full-power throws fly much further).
-PHYSICS_SUBSTEPS = 3            # Euler substeps per frame (larger -> more accurate, slightly more CPU).
-MAX_FLIGHT_TIME = 6.0           # Safety cap on one flight in seconds (larger -> tolerates extreme flights).
+LIFT_UNIT_SCALE = 0.0015        # Scale lift to pixel units.
+WIND_RANGE_PX_S2 = 80.0         # Maximum wind acceleration in px/s^2.
+V0_MIN_PX_S = 600.0             # Launch speed at power 0.0.
+V0_MAX_PX_S = 1500.0            # Launch speed at power 1.0.
+PHYSICS_SUBSTEPS = 3            # Euler substeps per fixed tick.
+MAX_FLIGHT_TIME = 6.0           # Safety cap on one flight in seconds.
 PREVIEW_DT = 1.0 / 60.0         # Integration step used by the predicted-arc helper (seconds).
 TRAIL_MAX_POINTS = 90           # Maximum number of points kept in the plane's flight trail.
-THROWS_PER_GAME = 3             # Throws before the FINAL summary (larger -> longer game).
-RESULT_TO_FINAL_DELAY = 1.6     # Seconds the last throw result stays before the FINAL panel (larger -> longer look).
+THROWS_PER_GAME = 3             # Throws before the FINAL summary.
+RESULT_TO_FINAL_DELAY = 1.6     # Seconds the last throw result stays before the FINAL panel.
 WIND_CALM_THRESHOLD = 1.0       # |wind| below this (px/s^2) is labelled CALM on the HUD.
 
 # ==========================================================================
@@ -106,7 +93,7 @@ FX_STREAK_WOBBLE_OMEGA2 = 2.1   # Angular frequency of the second wobble harmoni
 FX_STREAK_SECOND_HARMONIC = 0.5 # Weight of the second wobble sine (sine-sum shaping).
 FX_STREAK_PHASE_MUL = 1.7       # Phase multiplier for the second wobble sine.
 FX_CLOUD_COUNT = 6              # Number of procedural clouds.
-FX_CLOUD_SPEED = 14.0           # Cloud drift speed in px/s (larger -> faster drifting clouds).
+FX_CLOUD_SPEED = 14.0           # Cloud drift speed in px/s.
 FX_CLOUD_WIND_GAIN = 0.25       # Extra cloud drift in px/s per (px/s^2) of wind.
 FX_CLOUD_Y_MIN_FRAC = 0.05      # Top of the cloud band (fraction of FRAME_HEIGHT).
 FX_CLOUD_Y_MAX_FRAC = 0.34      # Bottom of the cloud band (fraction of FRAME_HEIGHT).
@@ -144,8 +131,8 @@ COLOR_HAND_POINT = (230, 230, 230)  # Hand landmark dots.
 COLOR_PINCH_LINE = (90, 230, 130)   # Pinch line while gripping.
 COLOR_PINCH_OPEN = (80, 80, 255)    # Pinch line while open.
 COLOR_PANEL = (20, 20, 20)          # Overlay panel fill.
-COLOR_FX_STREAK = (125, 130, 135)   # Wind streak colour.
-COLOR_FX_CLOUD = (105, 110, 115)    # Cloud colour.
+COLOR_FX_STREAK = (193, 186, 183)   # Wind streak colour.
+COLOR_FX_CLOUD = (183, 166, 160)    # Cloud colour.
 COLOR_BAR_BG = (60, 60, 60)         # Bar background.
 
 FONT_SCALE_TITLE = 1.5              # Title font scale in render.
@@ -251,18 +238,4 @@ UI_STRINGS = {
     "final_none": "-",
     "final_line": "throw {n}: {status:4s}  err {error:.2f} m  wind {wind:+.0f}",
     "final_restart": "Press R to restart",
-    # Self-test output
-    "selftest_header": "=== PAPER PLANE SELF-TEST (synthetic landmarks, no camera) ===",
-    "selftest_case_a": "CASE (a) perfect throw -> expect HIT",
-    "selftest_case_b": "CASE (b) off-angle throw -> expect MISS",
-    "selftest_case_c": "CASE (c) slow release -> expect TOO SLOW, no launch",
-    "selftest_case_d": "CASE (d) hand lost 5 frames in WINDUP, lost during FLY",
-    "selftest_metrics": "  power={power} angle={angle} v0={v0} wind={wind} landing_x={landing} error_m={error} -> {status}",
-    "selftest_rejected": "  rejected: {reason} (controller message: {message})",
-    "selftest_no_launch": "  no launch: game_state={state} plane_launched={launched}",
-    "selftest_windup_survives": "  windup survived {frames} lost frames: state={state} progress={progress:.2f}",
-    "selftest_flight_survives": "  flight with no hand: outcome={outcome} landing_x={landing:.1f} throws_recorded={throws} game_state={state}",
-    "selftest_summary": "SUMMARY: hit_achievable={hit} miss_achievable={miss} slow_rejected={slow} hand_loss_ok={loss}",
-    "selftest_pass": "SELF-TEST PASSED (exit 0)",
-    "selftest_fail": "SELF-TEST FAILED (exit 1)",
 }

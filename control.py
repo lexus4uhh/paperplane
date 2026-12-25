@@ -1,29 +1,4 @@
-"""Grip -> wind-up -> release state machine driven by normalised landmarks.
-
-States (``ControlState``):
-
-    IDLE     no plane held (no hand yet, or grip not achieved)
-    HOLD     plane held in the pinched hand; back/down travel is tracked
-    WINDUP   hand pulled back/down enough; a release may happen
-    COOLDOWN gesture input is ignored after a release (``THROW_COOLDOWN``)
-
-Rules implemented (see config.py for every threshold):
-
-1. GRIP    : pinch < PINCH_CLOSED for GRIP_FRAMES consecutive frames => HOLD.
-2. WINDUP  : in HOLD, net back/down travel >= WINDUP_MIN_BACK palm units => WINDUP.
-3. RELEASE : in WINDUP, pinch > PINCH_OPEN, velocity forward/up and
-             |v| >= RELEASE_MIN_SPEED => one ReleaseEvent.
-4. Too slow: opening the pinch below the release speed cancels the wind-up,
-             shows "TOO SLOW" and stays in HOLD.
-5. Timeout : hand lost longer than WINDUP_TIMEOUT during WINDUP cancels the
-             wind-up and returns to IDLE.
-6. Cooldown: after a release, gesture input is ignored for THROW_COOLDOWN.
-7. No hand : outside WINDUP the controller simply reports ``hand_present`` as
-             False (the game shows the NO HAND paused state and keeps score).
-
-Release velocity is the average index-tip (p8) velocity over the last
-``VELOCITY_WINDOW`` seconds of samples, never a single-frame delta.
-"""
+"""Hand gesture controller."""
 
 from __future__ import annotations
 
@@ -85,6 +60,10 @@ class ThrowController:
         self.hand_present = False
         self.pinch = 1.0                     # last measured pinch (palm units)
         self.pinch_closed_frames = 0         # consecutive frames with pinch < PINCH_CLOSED
+        self.open_threshold = cfg.PINCH_OPEN
+        self.closed_samples = deque(maxlen=cfg.GRIP_FRAMES)
+        self.grip_origin = (0.0, 0.0)
+        self.grip_scale = 1.0
         self.samples: deque[tuple[float, float, float]] = deque()  # (t, tip_x, tip_y)
         self.velocity: tuple[float, float] = (0.0, 0.0)            # palm units / s
         self.velocity_speed = 0.0
@@ -103,12 +82,7 @@ class ThrowController:
     # Public API
     # ------------------------------------------------------------------
     def update(self, hand: Hand | None, now: float) -> ReleaseEvent | None:
-        """Advance the state machine by one frame.
-
-        ``hand`` is the smoothed normalised hand or None when no hand was
-        detected; ``now`` is a monotonic clock in seconds.  Returns a
-        ReleaseEvent exactly once per throw (when a release fires).
-        """
+        """Advance the state machine by one frame."""
         self._now = now
         if hand is None:
             self._on_no_hand(now)
@@ -122,11 +96,21 @@ class ThrowController:
 
         self.pinch = hand.pinch
         tip = hand.index_tip
-        tip_x, tip_y = float(tip[0]), float(tip[1])
+        # Freeze the grip reference to preserve hand movement.
+        if self.state == ControlState.IDLE:
+            self.grip_origin = hand.wrist_px
+            self.grip_scale = hand.palm_px
+            self.samples.clear()
+        tip_x = (hand.wrist_px[0] - self.grip_origin[0] + float(tip[0]) * hand.palm_px) / self.grip_scale
+        tip_y = (hand.wrist_px[1] - self.grip_origin[1] + float(tip[1]) * hand.palm_px) / self.grip_scale
         self._push_sample(now, tip_x, tip_y)
         self._update_velocity(now)
 
         closed = self.pinch < cfg.PINCH_CLOSED
+        if closed:
+            self.closed_samples.append(self.pinch)
+        else:
+            self.closed_samples.clear()
         self.pinch_closed_frames = self.pinch_closed_frames + 1 if closed else 0
 
         if self.state == ControlState.IDLE:
@@ -175,6 +159,9 @@ class ThrowController:
     def _update_idle(self, tip_x: float, tip_y: float) -> None:
         """IDLE -> HOLD after GRIP_FRAMES consecutive closed-pinch frames."""
         if self.pinch_closed_frames >= cfg.GRIP_FRAMES:
+            # Leave a gap between a relaxed grip and a deliberate release.
+            grip = sorted(self.closed_samples)[len(self.closed_samples) // 2]
+            self.open_threshold = max(cfg.PINCH_OPEN, grip + 0.28)
             self.state = ControlState.HOLD
             self.hold_anchor = (tip_x, tip_y)
             self.windup_progress = 0.0
@@ -183,7 +170,7 @@ class ThrowController:
 
     def _update_hold(self, tip_x: float, tip_y: float) -> None:
         """HOLD: track net back/down travel and enter WINDUP when large enough."""
-        if self.pinch > cfg.PINCH_OPEN:
+        if self.pinch > self.open_threshold:
             # Fingers clearly open in HOLD: the plane is let go without a throw.
             self.state = ControlState.IDLE
             self.windup_progress = 0.0
@@ -208,16 +195,21 @@ class ThrowController:
         self.windup_progress = max(self.windup_progress, progress)
         self._update_preview()
 
-        if self.pinch <= cfg.PINCH_OPEN:
+        if self.pinch <= self.open_threshold:
             return None
         vx, vy = self.velocity
+        if len(self.samples) < 3 or self.velocity_speed > 3 * cfg.RELEASE_MAX_SPEED:
+            self._cancel_windup(now, "Try a smoother swing", tip_x, tip_y)
+            return None
         if points_forward_up(vx, vy) and self.velocity_speed >= cfg.RELEASE_MIN_SPEED:
             return self._make_release(now)
-        if self.velocity_speed < cfg.RELEASE_MIN_SPEED:
+        t, x, y = self.samples[-2]
+        recent = math.hypot(tip_x - x, tip_y - y) / max(now - t, 1e-9)
+        if min(recent, self.velocity_speed) < cfg.RELEASE_MIN_SPEED:
             # Rule 4: fingers opened but the hand is too slow to launch.
             self._cancel_windup(now, cfg.UI_STRINGS["too_slow"], tip_x, tip_y)
-        # Otherwise the fingers are open but the velocity window still holds
-        # wind-up samples: stay in WINDUP and wait for the forward/up swing.
+        else:
+            self._cancel_windup(now, "Swing right and up", tip_x, tip_y)
         return None
 
     def _update_cooldown(self, now: float) -> None:
@@ -241,7 +233,7 @@ class ThrowController:
         """Store one index-tip sample and drop samples older than the window."""
         self.samples.append((now, x, y))
         cutoff = now - cfg.VELOCITY_WINDOW - 1e-9
-        while len(self.samples) > 1 and self.samples[0][0] < cutoff:
+        while len(self.samples) > 3 and self.samples[0][0] < cutoff:
             self.samples.popleft()
 
     def _update_velocity(self, now: float) -> None:
@@ -250,15 +242,16 @@ class ThrowController:
             self.velocity = (0.0, 0.0)
             self.velocity_speed = 0.0
             return
-        t0, x0, y0 = self.samples[0]
-        t1, x1, y1 = self.samples[-1]
-        dt = t1 - t0
-        if dt <= 1e-9:
+        # Use a least-squares slope to reduce sample noise.
+        mean = sum(t for t, _, _ in self.samples) / len(self.samples)
+        weights = [t - mean for t, _, _ in self.samples]
+        denom = sum(w * w for w in weights)
+        if denom < 1e-12:
             self.velocity = (0.0, 0.0)
             self.velocity_speed = 0.0
             return
-        vx = (x1 - x0) / dt
-        vy = (y1 - y0) / dt
+        vx, vy = (sum(w * point[i] for w, point in zip(weights, self.samples)) / denom
+                  for i in (1, 2))
         self.velocity = (vx, vy)
         self.velocity_speed = math.hypot(vx, vy)
 

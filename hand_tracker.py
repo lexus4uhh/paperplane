@@ -1,17 +1,4 @@
-"""MediaPipe Hands tracking with palm-size normalisation and EMA smoothing.
-
-The tracker wraps the legacy ``mediapipe.solutions.hands.Hands`` API, which is
-present in the installed mediapipe 0.10.21 package and needs no external model
-file.  Every detected hand is normalised so that no later logic depends on the
-camera distance:
-
-    palm       = dist(p0, p12)               # hand scale in pixels
-    pinch      = dist(p4, p8) / palm         # dimensionless grip closure
-    norm point = (p - p0) / palm             # for every control point
-
-Normalised landmarks are smoothed with an exponential moving average
-(``EMA_POS_ALPHA``) before they are handed to the controller.
-"""
+"""Hand tracking and landmark normalization."""
 
 from __future__ import annotations
 
@@ -35,14 +22,7 @@ HAND_CONNECTIONS = (
 
 @dataclass
 class Hand:
-    """One detected hand in palm-normalised coordinates.
-
-    Attributes:
-        points: float array (21, 2) of ``(p - p0) / palm`` in image orientation
-            (x to the right, y down), wrist at the origin.
-        palm_px: palm size in pixels (dist(p0, p12)) after EMA smoothing.
-        wrist_px: wrist position in frame pixels after EMA smoothing.
-    """
+    """One detected hand in palm-normalised coordinates."""
 
     points: np.ndarray
     palm_px: float
@@ -68,7 +48,7 @@ class Hand:
     @classmethod
     def from_normalized(cls, points: np.ndarray, palm_px: float = 100.0,
                         wrist_px: tuple[float, float] = (0.0, 0.0)) -> Hand:
-        """Build a hand from already-normalised points (used by the self-test)."""
+        """Build a hand from normalized points."""
         return cls(points=np.asarray(points, dtype=float).reshape(21, 2),
                    palm_px=float(palm_px),
                    wrist_px=(float(wrist_px[0]), float(wrist_px[1])))
@@ -109,11 +89,7 @@ class HandTracker:
         self._ema_wrist = np.zeros(2, dtype=float)
 
     def track(self, frame_bgr: np.ndarray) -> Hand | None:
-        """Detect one hand in a BGR frame and return it, or None if absent.
-
-        Applies palm normalisation, rejects tiny hands (``MIN_PALM_PX``) and
-        smooths normalised points, palm size and wrist position with EMA.
-        """
+        """Detect one hand in a BGR frame and return it, or None if absent."""
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         result = self._hands.process(rgb)
         if not result.multi_hand_landmarks:
